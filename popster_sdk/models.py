@@ -290,6 +290,8 @@ class CreditBalance(_Model):
     monthly free amount, and `free_carry` the free credits of earlier months.
     `used` counts all credits of the month, also those of an unlimited
     workspace. The free and subscription credits renew on `renews_on`.
+    With `shared`, only the monthly allowance is pooled. Extras and usage
+    always refer to this workspace.
     """
 
     unlimited: bool
@@ -302,6 +304,7 @@ class CreditBalance(_Model):
     extra: int
     used: int
     renews_on: date
+    shared: bool
 
 
 class CreditCost(_Model):
@@ -1617,7 +1620,8 @@ class StorageView(_Model):
     """Give the storage of the current workspace, its limit and its retention.
 
     `limit_bytes` is null when no limit applies to the workspace. Popster
-    deletes an original `retention_days` after its last use.
+    deletes an original `retention_days` after its last use. With `shared`,
+    the ceiling reflects the remaining capacity of the subscription.
     """
 
     bytes: int
@@ -1625,6 +1629,7 @@ class StorageView(_Model):
     parts: list[StoragePart]
     limit_bytes: int | None
     retention_days: int
+    shared: bool
 
 
 class SubmitReportRequest(_Request):

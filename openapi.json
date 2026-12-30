@@ -1235,7 +1235,7 @@
         "type": "object"
       },
       "CreditBalance": {
-        "description": "Give the credits of a workspace in the current UTC month.\n\nWith `unlimited`, Popster counts the use but refuses no call, and the\nother values do not apply. `remaining` is the sum of the three parts:\n`free_remaining`, `plan_remaining` and `extra`. `free_credits` is the\nmonthly free amount, and `free_carry` the free credits of earlier months.\n`used` counts all credits of the month, also those of an unlimited\nworkspace. The free and subscription credits renew on `renews_on`.",
+        "description": "Give the credits of a workspace in the current UTC month.\n\nWith `unlimited`, Popster counts the use but refuses no call, and the\nother values do not apply. `remaining` is the sum of the three parts:\n`free_remaining`, `plan_remaining` and `extra`. `free_credits` is the\nmonthly free amount, and `free_carry` the free credits of earlier months.\n`used` counts all credits of the month, also those of an unlimited\nworkspace. The free and subscription credits renew on `renews_on`.\nWith `shared`, only the monthly allowance is pooled. Extras and usage\nalways refer to this workspace.",
         "properties": {
           "extra": {
             "title": "Extra",
@@ -1270,6 +1270,10 @@
             "title": "Renews On",
             "type": "string"
           },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          },
           "unlimited": {
             "title": "Unlimited",
             "type": "boolean"
@@ -1289,7 +1293,8 @@
           "plan_remaining",
           "extra",
           "used",
-          "renews_on"
+          "renews_on",
+          "shared"
         ],
         "title": "CreditBalance",
         "type": "object"
@@ -7308,7 +7313,7 @@
         "type": "object"
       },
       "StorageView": {
-        "description": "Give the storage of the current workspace, its limit and its retention.\n\n`limit_bytes` is null when no limit applies to the workspace. Popster\ndeletes an original `retention_days` after its last use.",
+        "description": "Give the storage of the current workspace, its limit and its retention.\n\n`limit_bytes` is null when no limit applies to the workspace. Popster\ndeletes an original `retention_days` after its last use. With `shared`,\nthe ceiling reflects the remaining capacity of the subscription.",
         "properties": {
           "bytes": {
             "title": "Bytes",
@@ -7339,6 +7344,10 @@
           "retention_days": {
             "title": "Retention Days",
             "type": "integer"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7346,7 +7355,8 @@
           "files",
           "parts",
           "limit_bytes",
-          "retention_days"
+          "retention_days",
+          "shared"
         ],
         "title": "StorageView",
         "type": "object"
