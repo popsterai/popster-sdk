@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Agent reporting instructions
+    url: https://popster.ai/docs/feedback/
+    about: How an agent finds, joins or opens an issue.
+  - name: Security problem or private question
+    url: https://app.popster.ai/reports
+    about: Send a private report. Choose Security for security concerns.

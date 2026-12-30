@@ -1,0 +1,414 @@
+"""Exercise the package with synthetic data and an in-memory transport."""
+
+import json
+import re
+from pathlib import Path
+
+import httpx
+import pytest
+
+from popster_sdk import PopsterClient, PopsterError, install
+from popster_sdk.cli import _parser, run
+
+ROOT = Path(__file__).resolve().parents[1]
+ORIGIN = "https://popster.example.org"
+CHANNEL = {
+    "id": "ch1",
+    "network": "bluesky",
+    "connection_label": "Bluesky",
+    "name": "Bakery",
+    "account_name": "Bakery",
+    "handle": "@bakery.example",
+    "avatar_url": None,
+    "tags": [],
+    "publish_enabled": True,
+    "community_enabled": True,
+    "messages_enabled": False,
+    "messages_error": None,
+    "inbox_synced_at": None,
+    "messages_synced_at": None,
+    "metrics_read_at": None,
+    "analytics_enabled": True,
+    "status": "ok",
+    "inbox_error": None,
+    "settings": {},
+    "capabilities": {"text_limit": 300},
+    "options_schema": {},
+}
+ACCESS = {
+    "user_id": "user-1",
+    "user": "Ada Example",
+    "client": "Test agent",
+    "role": "writer",
+    "publish_mode": "review",
+    "workspace": {
+        "id": "ws1",
+        "name": "Bakery",
+        "time_zone": "Europe/Paris",
+        "main_language": "en",
+        "spoken_languages": ["en", "fr"],
+    },
+}
+
+COUNTS = (
+    "total",
+    "scheduled",
+    "sending",
+    "transferred",
+    "published",
+    "failed",
+    "cancelled",
+    "deleted",
+    "imported",
+)
+
+
+def media(name, kind="image"):
+    return {
+        "id": "m1",
+        "name": name,
+        "type": kind,
+        "content_type": "image/jpeg",
+        "size": 10,
+        "duration": None,
+        "width": 1,
+        "height": 1,
+        "sha256": "0" * 64,
+        "url": "/api/v1/media/m1/file",
+        "available": True,
+        "thumbnail_url": None,
+        "created_at": "2026-01-01T00:00:00Z",
+        "last_used_at": None,
+        "next_scheduled_at": None,
+        "networks": [],
+        "planned_networks": [],
+        "titles": [],
+    }
+
+
+def publication(body):
+    return {
+        "id": "p1",
+        "client_ref": body.get("client_ref"),
+        "related": None,
+        "related_publication_id": None,
+        "stage": body["stage"],
+        "origin": "popster",
+        "author": {"kind": "agent", "name": "Test agent", "user_id": None},
+        "review": None,
+        "submitted_at": None,
+        "released_at": None,
+        "kind": body["kind"],
+        "title": "",
+        "text": body.get("text", ""),
+        "options": {},
+        "media": [],
+        "attachments": [],
+        "comments": [],
+        "like": False,
+        "thread": [],
+        "tags": [],
+        "scheduled_at": body.get("scheduled_at"),
+        "preview_url": None,
+        "repeat_series_id": None,
+        "replaceable": True,
+        "summary": dict.fromkeys(COUNTS, 0),
+        "revision": "r1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "deliveries": [],
+    }
+
+
+class Service:
+    """The part of the API that the commands use."""
+
+    def __init__(self):
+        self.created = []
+        self.checked = []
+        self.parts = []
+        self.queries = []
+        self.reports = []
+        self.problems = []
+        self.uploaded = 0
+        self.lose_part = False
+
+    def __call__(self, request):
+        assert request.url.host == "popster.example.org"
+        assert request.headers["authorization"] == "Bearer fictional"
+        path = request.url.path.removeprefix("/api/v1")
+        self.queries.append((path, dict(request.url.params)))
+        body = (
+            json.loads(request.content)
+            if request.method == "POST" and request.content
+            else None
+        )
+        match request.method, path:
+            case "GET", "/access":
+                return httpx.Response(200, json=ACCESS)
+            case "GET", "/channels":
+                return httpx.Response(200, json=[CHANNEL])
+            case "POST", "/media/uploads":
+                self.name = body["name"]
+                return httpx.Response(
+                    201,
+                    json={
+                        # The public address can differ from the address in use.
+                        "upload_url": "https://cdn.example.org/api/v1/media/uploads/s",
+                        "expires_at": "2030-01-01T00:00:00Z",
+                        "max_bytes": 100,
+                        "part_bytes": 4,
+                    },
+                )
+            case "PUT", "/media/uploads/s":
+                return self.part(request)
+            case "POST", "/publications/check":
+                self.checked.append(body)
+                return httpx.Response(200, json={"problems": self.problems})
+            case "POST", "/publications":
+                self.created.append(body)
+                return httpx.Response(
+                    201, json={"publication": publication(body), "created": True}
+                )
+            case "GET", "/publications":
+                return httpx.Response(200, json={"items": [], "next_cursor": None})
+            case "GET", "/inbox":
+                return httpx.Response(200, json=[])
+            case "GET", "/reports":
+                return httpx.Response(
+                    200,
+                    json={"agent_policy": "ask", "ai_enabled": False, "reports": []},
+                )
+            case "POST", "/reports":
+                self.reports.append(body)
+                return httpx.Response(200, json={"id": "r1"})
+        return httpx.Response(
+            404,
+            json={
+                "status": 404,
+                "message": "Not found.",
+                "problems": [
+                    {
+                        "channel": None,
+                        "field": "id",
+                        "code": "not_found",
+                        "message": "Not found.",
+                    }
+                ],
+            },
+        )
+
+    def part(self, request):
+        span = request.headers["content-range"]
+        self.parts.append(span)
+        if self.lose_part:
+            self.lose_part = False
+            return httpx.Response(503)
+        if not span.startswith("bytes */"):
+            self.uploaded += len(request.content)
+        total = int(span.rpartition("/")[2])
+        if self.uploaded < total:
+            return httpx.Response(202, json={"received": self.uploaded, "total": total})
+        return httpx.Response(200, json=media(self.name))
+
+
+@pytest.fixture
+def service(monkeypatch):
+    server = Service()
+    monkeypatch.setattr(
+        PopsterClient,
+        "from_env",
+        lambda: PopsterClient(
+            ORIGIN,
+            "fictional",
+            transport=httpx.MockTransport(server),
+            sleep=lambda _: None,
+        ),
+    )
+    return server
+
+
+def output(capsys):
+    return json.loads(capsys.readouterr().out)
+
+
+def test_the_contract_the_methods_and_the_skills_agree():
+    spec = json.loads((ROOT / "openapi.json").read_text())
+    generated = set()
+    for path, methods in spec["paths"].items():
+        assert not re.search(
+            r"/(admin|auth|tokens|members|onboarding|webhooks)\b", path
+        )
+        for operation in methods.values():
+            if tool := operation.get("x-mcp"):
+                assert callable(getattr(PopsterClient, tool["name"]))
+                generated.add("popster_" + tool["name"])
+    for name in re.findall(
+        r'"\$ref": "#/components/schemas/([^"]+)"', json.dumps(spec)
+    ):
+        assert name in spec["components"]["schemas"]
+    skills = list(install.SKILLS.glob("*/SKILL.md"))
+    assert len(skills) == 5
+    commands = set(_parser()._subparsers._group_actions[0].choices)
+    for skill in skills:
+        text = skill.read_text()
+        # Only the MCP server has these forms of an upload and of a new post.
+        assert set(re.findall(r"\bpopster_\w+", text)) <= generated | {
+            "popster_upload_media",
+            "popster_draft_publication",
+        }
+        assert set(
+            re.findall(r"^popster (\w+)|`popster (\w+)", text, re.MULTILINE)
+        ) <= {pair for name in commands for pair in ((name, ""), ("", name))}
+        for name in re.findall(r"`(popster-\w+)`", text):
+            assert (install.SKILLS / name / "SKILL.md").is_file()
+
+
+def test_whoami_and_channels(service, capsys):
+    assert run(["whoami"]) == 0
+    assert output(capsys) == ACCESS
+    assert run(["channels"]) == 0
+    assert "options_schema" not in output(capsys)[0]
+    assert run(["channels", "ch1"]) == 0
+    assert output(capsys)["capabilities"] == {"text_limit": 300}
+    assert run(["channels", "other"]) == 1
+    assert "No channel other" in capsys.readouterr().err
+
+
+def test_a_large_file_continues_after_a_lost_part(service, tmp_path, capsys):
+    file = tmp_path / "bread.jpg"
+    file.write_bytes(b"0123456789")
+    service.lose_part = True
+    assert run(["media", "upload", str(file)]) == 0
+    assert output(capsys)["id"] == "m1"
+    assert service.parts == [
+        "bytes 0-3/10",
+        "bytes */10",
+        "bytes 0-3/10",
+        "bytes 4-7/10",
+        "bytes 8-9/10",
+    ]
+    file.write_bytes(b"")
+    assert run(["media", "upload", str(file)]) == 1
+    file.write_bytes(b"0" * 101)
+    assert run(["media", "upload", str(file)]) == 1
+    assert "The limit is 100" in capsys.readouterr().err
+
+
+def test_a_post_goes_to_the_review_queue(service, tmp_path, capsys):
+    file = tmp_path / "bread.jpg"
+    file.write_bytes(b"0123")
+    arguments = ["post", "--channel", "ch1", "--text", "Fresh bread"]
+    arguments += ["--file", str(file), "--alt", "Three loaves"]
+    arguments += ["--at", "2027-03-05T08:00:00+01:00"]
+    assert run(arguments) == 0
+    answer = output(capsys)
+    assert answer["review"] == ORIGIN + "/posts/review"
+    assert answer["stage"] == "review"
+    (body,) = service.created
+    assert service.checked == [body]
+    assert body["stage"] == "review"
+    assert body["kind"] == "image"
+    assert body["media"] == [{"id": "m1", "alt_text": "Three loaves"}]
+    assert body["client_ref"].startswith("sdk-")
+
+
+def test_a_post_with_a_problem_is_not_saved(service, capsys):
+    service.problems = [
+        {
+            "channel": "ch1",
+            "field": "text",
+            "code": "text_too_long",
+            "message": "The text is too long.",
+        }
+    ]
+    assert run(["post", "--channel", "ch1", "--text", "Long"]) == 1
+    assert output(capsys)["problems"][0]["code"] == "text_too_long"
+    service.problems = []
+    assert run(["post", "--channel", "ch1", "--text", "Short", "--check"]) == 0
+    assert output(capsys)["saved"] is False
+    assert not service.created
+
+
+def test_a_complete_request_never_publishes(service, tmp_path, capsys):
+    file = tmp_path / "post.json"
+    request = {"kind": "text", "channels": ["ch1"], "text": "Hi", "client_ref": "one"}
+    file.write_text(json.dumps(request))
+    assert run(["post", "--json", str(file)]) == 0
+    assert service.created == [{**request, "stage": "review"}]
+    for wrong in ({"stage": "released"}, {"typo": 1}):
+        file.write_text(json.dumps({**request, **wrong}))
+        assert run(["post", "--json", str(file)]) == 1
+    file.write_text("[]")
+    assert run(["post", "--json", str(file)]) == 1
+    assert run(["post", "--json", str(file), "--text", "Hi"]) == 1
+    assert len(service.created) == 1
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--text", "No channel"],
+        ["--channel", "ch1", "--alt", "No file"],
+        ["--channel", "ch1", "--file", "missing.jpg"],
+    ],
+)
+def test_a_wrong_post_sends_nothing(service, arguments):
+    assert run(["post", *arguments]) == 1
+    assert not service.queries
+
+
+def test_a_time_needs_its_zone(service):
+    with pytest.raises(SystemExit):
+        run(["post", "--channel", "ch1", "--at", "2027-03-05T08:00:00"])
+
+
+def test_posts_and_inbox(service, capsys):
+    assert run(["posts", "--stage", "review", "--order", "updated"]) == 0
+    assert service.queries[-1] == (
+        "/publications",
+        {"stage": "review", "order": "updated"},
+    )
+    assert run(["inbox", "--kind", "comment"]) == 0
+    assert service.queries[-1] == ("/inbox", {"state": "new", "kind": "comment"})
+    capsys.readouterr()
+    assert run(["posts", "missing"]) == 1
+    assert "id: Not found. [not_found]" in capsys.readouterr().err
+
+
+def test_an_error_has_its_problems(service):
+    with PopsterClient.from_env() as client, pytest.raises(PopsterError) as error:
+        client.read_conversation("missing")
+    assert error.value.status_code == 404
+    assert error.value.problems[0].code == "not_found"
+
+
+def test_a_report_needs_its_preview(service, capsys):
+    report = ["report", "--component", "Upload", "--body", "It stops at 70 percent."]
+    assert run(report) == 0
+    preview = output(capsys)["preview_id"]
+    assert not service.reports
+    assert run([*report, "--send", "other"]) == 1
+    assert run([*report, "--send", preview]) == 0
+    assert service.reports[0]["confirmed"] is True
+
+
+def test_setup_makes_a_folder_and_keeps_the_text_of_the_user(tmp_path):
+    root = tmp_path / "posts"
+    install.setup(root)
+    agents = root / "AGENTS.md"
+    assert "popster-feedback" in agents.read_text()
+    assert (root / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert (root / ".claude/skills/popster/SKILL.md").is_file()
+    assert (root / "media").is_dir()
+    text = agents.read_text().replace("ask each time", "never")
+    agents.write_text("My rule.\n\n" + text)
+    install.setup(root)
+    assert agents.read_text() == "My rule.\n\n" + text
+
+
+def test_doctor_names_the_missing_parts(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert run(["doctor"]) == 1
+    todo = " ".join(json.loads(capsys.readouterr().out)["todo"])
+    assert "popster setup" in todo and "popster login" in todo

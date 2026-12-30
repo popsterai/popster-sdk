@@ -1,0 +1,39 @@
+name: Suggest a feature or improvement
+description: Explain what is missing or hard to use.
+title: "[idea] "
+body:
+  - type: markdown
+    attributes:
+      value: Search the open issues first, and add your case there if one fits. Small problems are welcome. This report is public. Omit private data, logs, account identifiers, credentials, links and attachments. For security problems, choose Security at https://app.popster.ai/reports and send a private report.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Popster.ai app
+        - Documentation
+        - Python SDK or CLI
+        - MCP server or API
+        - Agent skills
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What are you trying to do?
+      description: Explain the problem and who it affects.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Desired behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Public disclosure
+      options:
+        - label: I reviewed this public report and removed sensitive information.
+          required: true
