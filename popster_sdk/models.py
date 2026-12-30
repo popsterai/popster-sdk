@@ -282,16 +282,16 @@ class Coverage(_Model):
 
 
 class CreditBalance(_Model):
-    """Give the credits of a workspace in the current UTC month.
+    """Give the subscription balance and this workspace's use in the UTC month.
 
     With `unlimited`, Popster counts the use but refuses no call, and the
     other values do not apply. `remaining` is the sum of the three parts:
     `free_remaining`, `plan_remaining` and `extra`. `free_credits` is the
     monthly free amount, and `free_carry` the free credits of earlier months.
     `used` counts all credits of the month, also those of an unlimited
-    workspace. The free and subscription credits renew on `renews_on`.
-    With `shared`, only the monthly allowance is pooled. Extras and usage
-    always refer to this workspace.
+    subscription. The monthly allowance renews on `renews_on`. With
+    `shared`, the monthly allowance and extras are shared across workspaces.
+    Usage always refers to this workspace.
     """
 
     unlimited: bool

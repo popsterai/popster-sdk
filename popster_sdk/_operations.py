@@ -169,7 +169,7 @@ class Operations(BaseClient):
         )
 
     def read_credits(self) -> CreditBalance:
-        """Read the credits of the workspace for calls to the networks: remaining, the monthly free part, the subscription part, the extra credits that never expire, the credits used this UTC month and renews_on. With unlimited true, no call is refused. Each publish, comment, reply, like and network read costs the credits of its network (read_credit_costs); a call without enough credits fails. Popster API calls are free.
+        """Read the subscription balance for network calls. The monthly allowance renews on renews_on and extra credits never expire. When shared is true, all workspaces on the subscription draw from both amounts. The used field counts only credits spent by this workspace this UTC month. With unlimited true, no call is refused. Each publish, comment, reply, like and network read costs the credits of its network (read_credit_costs); a call without enough credits fails. Popster API calls are free.
 
         `GET /api/v1/credits`
         """

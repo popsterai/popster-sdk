@@ -1235,7 +1235,7 @@
         "type": "object"
       },
       "CreditBalance": {
-        "description": "Give the credits of a workspace in the current UTC month.\n\nWith `unlimited`, Popster counts the use but refuses no call, and the\nother values do not apply. `remaining` is the sum of the three parts:\n`free_remaining`, `plan_remaining` and `extra`. `free_credits` is the\nmonthly free amount, and `free_carry` the free credits of earlier months.\n`used` counts all credits of the month, also those of an unlimited\nworkspace. The free and subscription credits renew on `renews_on`.\nWith `shared`, only the monthly allowance is pooled. Extras and usage\nalways refer to this workspace.",
+        "description": "Give the subscription balance and this workspace's use in the UTC month.\n\nWith `unlimited`, Popster counts the use but refuses no call, and the\nother values do not apply. `remaining` is the sum of the three parts:\n`free_remaining`, `plan_remaining` and `extra`. `free_credits` is the\nmonthly free amount, and `free_carry` the free credits of earlier months.\n`used` counts all credits of the month, also those of an unlimited\nsubscription. The monthly allowance renews on `renews_on`. With\n`shared`, the monthly allowance and extras are shared across workspaces.\nUsage always refers to this workspace.",
         "properties": {
           "extra": {
             "title": "Extra",
@@ -8459,7 +8459,7 @@
     },
     "/api/v1/credits": {
       "get": {
-        "description": "Read the credits of the workspace for calls to the networks: remaining, the monthly free part, the subscription part, the extra credits that never expire, the credits used this UTC month and renews_on. With unlimited true, no call is refused. Each publish, comment, reply, like and network read costs the credits of its network (read_credit_costs); a call without enough credits fails. Popster API calls are free.",
+        "description": "Read the subscription balance for network calls. The monthly allowance renews on renews_on and extra credits never expire. When shared is true, all workspaces on the subscription draw from both amounts. The used field counts only credits spent by this workspace this UTC month. With unlimited true, no call is refused. Each publish, comment, reply, like and network read costs the credits of its network (read_credit_costs); a call without enough credits fails. Popster API calls are free.",
         "operationId": "read_balance_api_v1_credits_get",
         "responses": {
           "200": {
@@ -8488,7 +8488,7 @@
           "credits"
         ],
         "x-mcp": {
-          "description": "Read the credits of the workspace for calls to the networks: remaining, the monthly free part, the subscription part, the extra credits that never expire, the credits used this UTC month and renews_on. With unlimited true, no call is refused. Each publish, comment, reply, like and network read costs the credits of its network (read_credit_costs); a call without enough credits fails. Popster API calls are free.",
+          "description": "Read the subscription balance for network calls. The monthly allowance renews on renews_on and extra credits never expire. When shared is true, all workspaces on the subscription draw from both amounts. The used field counts only credits spent by this workspace this UTC month. With unlimited true, no call is refused. Each publish, comment, reply, like and network read costs the credits of its network (read_credit_costs); a call without enough credits fails. Popster API calls are free.",
           "name": "read_credits"
         }
       }
