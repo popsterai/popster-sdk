@@ -15,6 +15,7 @@ updates:
         update-types: ["major"]
       uv:
         applies-to: version-updates
+        update-types: ["minor", "patch"]
         patterns: ["*"]
       uv-security:
         applies-to: security-updates

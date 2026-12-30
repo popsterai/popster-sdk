@@ -1,57 +1,69 @@
 name: Dependabot auto-merge
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [SDK checks]
+    types: [completed]
 
-# Only inspect GitHub metadata on the base branch. Never run PR code here.
+# Use only GitHub metadata. Never check out PR code or download artifacts here.
 permissions: {}
 jobs:
   inspect:
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.head_ref, 'dependabot/uv/') &&
-      github.event.pull_request.commits == 1 &&
-      !github.event.pull_request.draft
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/uv/') &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       eligible: ${{ steps.policy.outputs.eligible }}
     steps:
-      - id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - id: policy
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REQUIRED: '["sdk (3.12)","sdk (3.14)"]'
           SETTINGS: >-
             query($owner: String!, $name: String!) {
               repository(owner: $owner, name: $name) { autoMergeAllowed }
             }
-          NUMBER: ${{ github.event.number }}
-          REQUIRED: '["sdk (3.12)","sdk (3.14)"]'
         run: |
           set -euo pipefail
-          jq -e 'type == "array" and length > 0 and all(.[];
-            .updateType == "version-update:semver-patch" or
-            .updateType == "version-update:semver-minor")' <<< "$UPDATES" >/dev/null || exit 0
           repo="repos/$GITHUB_REPOSITORY"
-          files=$(gh api "$repo/pulls/$NUMBER/files")
-          jq -e 'length > 0 and length <= 2 and all(.[];
+          pr="$repo/pulls/$NUMBER"
+          gh api "$pr" | jq -e --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and .draft == false and .auto_merge == null and
+            .user.login == "dependabot[bot]" and .commits == 1 and
+            .base.ref == "main" and .head.repo.full_name == $repo and .head.sha == $sha
+          ' >/dev/null || exit 0
+          gh api "$pr/files" | jq -e 'length > 0 and length <= 2 and all(.[];
             .status == "modified" and (.filename == "uv.lock" or .filename == "pyproject.toml"))' \
-            <<< "$files" >/dev/null || exit 0
+            >/dev/null || exit 0
+
+          # Read the signed Dependabot trailer, including every member of the group.
+          gh api "$repo/commits/$HEAD_SHA" | jq -er '
+            select(.author.login == "dependabot[bot]" and .commit.verification.verified)
+            | .commit.message | split("\n---\n") | last | split("\n...\n") | first
+          ' | yq -o=json '.' | jq -e '."updated-dependencies" | type == "array" and
+            length > 0 and all(.[]; ."update-type" == "version-update:semver-patch" or
+            ."update-type" == "version-update:semver-minor")' >/dev/null || exit 0
+
+          passed=$(gh api "$repo/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion=="success") | .name]')
           enabled=$(gh api graphql -f query="$SETTINGS" -f owner="$GITHUB_REPOSITORY_OWNER" \
             -f name="${GITHUB_REPOSITORY#*/}" --jq .data.repository.autoMergeAllowed)
           [[ $enabled == true ]] || exit 0
-          # Accept required tests from classic branch protection or active rulesets.
           classic=$(gh api "$repo/branches/main" --jq '.protection.required_status_checks.contexts // []')
           rules=$(gh api "$repo/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")
             | .parameters.required_status_checks[].context]')
-          jq -en --argjson need "$REQUIRED" --argjson classic "$classic" --argjson rules "$rules" \
-            '($need - ($classic + $rules)) == []' >/dev/null || exit 0
+          jq -en --argjson need "$REQUIRED" --argjson passed "$passed" \
+            --argjson classic "$classic" --argjson rules "$rules" \
+            '($need - $passed) == [] and ($need - ($classic + $rules)) == []' >/dev/null || exit 0
           echo 'eligible=true' >> "$GITHUB_OUTPUT"
 
   enable:
@@ -62,15 +74,9 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Ask GitHub to merge this revision when required checks pass
+      - name: Merge only the tested revision under the branch rules
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_ID: ${{ github.event.pull_request.node_id }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          ENABLE: |
-            mutation($id: ID!, $sha: GitObjectID!) {
-              enablePullRequestAutoMerge(input: {
-                pullRequestId: $id, expectedHeadOid: $sha, mergeMethod: SQUASH
-              }) { pullRequest { number } }
-            }
-        run: gh api graphql -f id="$PR_ID" -f sha="$HEAD_SHA" -f query="$ENABLE"
+          NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
