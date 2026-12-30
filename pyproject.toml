@@ -21,7 +21,7 @@ Issues = "https://github.com/popsterai/popster-sdk/issues"
 popster = "popster_sdk.cli:main"
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.4", "mypy==2.4.1"]
+dev = ["pytest==9.2.0", "ruff==0.17.7", "mypy==2.4.1"]
 
 [tool.uv]
 exclude-newer = "14 days"
