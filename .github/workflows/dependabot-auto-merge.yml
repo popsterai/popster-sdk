@@ -1,0 +1,76 @@
+name: Dependabot auto-merge
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Only inspect GitHub metadata on the base branch. Never run PR code here.
+permissions: {}
+jobs:
+  inspect:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'dependabot/uv/') &&
+      github.event.pull_request.commits == 1 &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.policy.outputs.eligible }}
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          SETTINGS: >-
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) { autoMergeAllowed }
+            }
+          NUMBER: ${{ github.event.number }}
+          REQUIRED: '["sdk (3.12)","sdk (3.14)"]'
+        run: |
+          set -euo pipefail
+          jq -e 'type == "array" and length > 0 and all(.[];
+            .updateType == "version-update:semver-patch" or
+            .updateType == "version-update:semver-minor")' <<< "$UPDATES" >/dev/null || exit 0
+          repo="repos/$GITHUB_REPOSITORY"
+          files=$(gh api "$repo/pulls/$NUMBER/files")
+          jq -e 'length > 0 and length <= 2 and all(.[];
+            .status == "modified" and (.filename == "uv.lock" or .filename == "pyproject.toml"))' \
+            <<< "$files" >/dev/null || exit 0
+          enabled=$(gh api graphql -f query="$SETTINGS" -f owner="$GITHUB_REPOSITORY_OWNER" \
+            -f name="${GITHUB_REPOSITORY#*/}" --jq .data.repository.autoMergeAllowed)
+          [[ $enabled == true ]] || exit 0
+          # Accept required tests from classic branch protection or active rulesets.
+          classic=$(gh api "$repo/branches/main" --jq '.protection.required_status_checks.contexts // []')
+          rules=$(gh api "$repo/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")
+            | .parameters.required_status_checks[].context]')
+          jq -en --argjson need "$REQUIRED" --argjson classic "$classic" --argjson rules "$rules" \
+            '($need - ($classic + $rules)) == []' >/dev/null || exit 0
+          echo 'eligible=true' >> "$GITHUB_OUTPUT"
+
+  enable:
+    needs: inspect
+    if: needs.inspect.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Ask GitHub to merge this revision when required checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ENABLE: |
+            mutation($id: ID!, $sha: GitObjectID!) {
+              enablePullRequestAutoMerge(input: {
+                pullRequestId: $id, expectedHeadOid: $sha, mergeMethod: SQUASH
+              }) { pullRequest { number } }
+            }
+        run: gh api graphql -f id="$PR_ID" -f sha="$HEAD_SHA" -f query="$ENABLE"

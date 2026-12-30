@@ -3,11 +3,16 @@ version: 2
 updates:
   - package-ecosystem: uv
     directory: /
+    assignees: [tubededentifrice]
     schedule:
       interval: weekly
     cooldown:
       default-days: 14
     groups:
+      uv-major:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["major"]
       uv:
         applies-to: version-updates
         patterns: ["*"]
@@ -17,6 +22,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    assignees: [tubededentifrice]
     schedule:
       interval: weekly
     cooldown:
