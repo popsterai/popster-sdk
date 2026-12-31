@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from popster_sdk import console
+from popster_sdk import console, workspace_export
 from popster_sdk.client import PopsterClient
 from popster_sdk.console import emit
+from popster_sdk.export_workspace import export_workspace
 from popster_sdk.models import MediaReference, PublicationCreate
 from popster_sdk.transport import as_json
 
@@ -113,6 +114,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--channel", action="append", metavar="ID")
     p.add_argument("--search", metavar="WORDS")
     p.add_argument("--limit", type=int)
+    workspace_export.add_export_parser(sub)
     return parser
 
 
@@ -237,6 +239,10 @@ def _command(args: argparse.Namespace, client: PopsterClient) -> int:
             emit(as_json(_posts(args, client)))
         case "inbox":
             emit(as_json(_inbox(args, client)))
+        case "export":
+            summary, code = export_workspace(args, client)
+            emit(summary)
+            return code
     return 0
 
 

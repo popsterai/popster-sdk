@@ -30,6 +30,12 @@ popster post --channel CHANNEL_ID --text 'Fresh bread at seven.' \
   --file bread.jpg --alt 'Three loaves on a wooden table' --at 2027-03-05T08:00:00+01:00
 ```
 
+Copy a complete workspace, with its data and media, to a folder. This needs the role admin:
+
+```sh
+popster export ./workspace-export
+```
+
 The [command reference](https://popster.ai/docs/sdk/) lists the commands.
 
 ## Python

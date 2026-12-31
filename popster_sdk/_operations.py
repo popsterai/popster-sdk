@@ -66,6 +66,7 @@ from popster_sdk.models import (
     UploadRequest,
     UploadTicket,
     WeeklyReport,
+    WorkspaceExport,
 )
 
 if TYPE_CHECKING:
@@ -609,7 +610,7 @@ class Operations(BaseClient):
         before: str | None = None,
         limit: int | None = None,
     ) -> MediaListView:
-        """Search media by file name or by the title and text of its posts, newest first. Originals expire after the unused days of the workspace retention (read_media_storage gives them); history and thumbnails remain. Set available to true for media that a new post can use. Set library to true for one item per file, without files used only as a thumbnail or caption.
+        """Search media by file name or by the title and text of its posts, newest first. Originals expire after the unused days of the workspace retention (read_media_storage gives them); history and thumbnails remain. Set available to true for media that a new post can use. Set library to true for one item per video or image, without files used only as a thumbnail or caption. versions lists the files of a video that has several sizes, the best first.
 
         `GET /api/v1/media`
         """
@@ -1206,4 +1207,16 @@ class Operations(BaseClient):
                 f"/api/v1/templates/{_segment(template_id)}/publications",
                 body=_body(PublicationCreate, body),
             )
+        )
+
+    def export_workspace(self) -> WorkspaceExport:
+        """Read all data of the workspace, and the paths of its media files.
+
+        It needs the role admin and costs no credits. The command `popster
+        export` writes the data and the files to a folder.
+
+        `GET /api/v1/workspace/export`
+        """
+        return WorkspaceExport.model_validate(
+            self._call("GET", "/api/v1/workspace/export")
         )

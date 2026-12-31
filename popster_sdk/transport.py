@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, Self, cast
 from urllib.parse import quote
 
@@ -18,10 +21,14 @@ from .product import PRODUCT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
+    from pathlib import Path
 
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 _RETRY_METHODS = frozenset({"GET", "HEAD", "PUT", "DELETE"})
 _API = "/api/v1/"
+_BLOCK = 1 << 20
+# A server that asks for a longer pause gets the next attempt after this time.
+_LONGEST_PAUSE_S = 60.0
 
 
 class ApiError(RuntimeError):
@@ -61,6 +68,20 @@ def error_detail(response: httpx.Response) -> str:
         except (KeyError, TypeError):
             pass
     return detail if isinstance(detail, str) else json.dumps(detail)[:2000]
+
+
+def _retry_after(response: httpx.Response) -> float:
+    """Return the pause in seconds that the server asks for, or 0."""
+    value = response.headers.get("Retry-After", "").strip()
+    if value.isdecimal():
+        return float(value)
+    try:
+        date = parsedate_to_datetime(value)
+    except ValueError:
+        return 0.0
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=UTC)
+    return max(0.0, (date - datetime.now(UTC)).total_seconds())
 
 
 def segment(value: object) -> str:
@@ -117,7 +138,8 @@ class Transport(ABC):
         `httpx.MockTransport` in tests. A GET, PUT, or DELETE, and a request
         with an `idempotency_key` or a `client_ref`, is sent again after a
         transport error or a 429, 502, 503, or 504 answer, at most RETRIES
-        times.
+        times. The pause is at least the `Retry-After` of the answer, up to one
+        minute.
         """
         self.api_url: str = api_url.rstrip("/")
         self.retries = retries
@@ -200,26 +222,43 @@ class Transport(ABC):
         timeout_s: float | None = None,
     ) -> httpx.Response:
         """Send one request and return a success answer or an OK_STATUS answer."""
+
+        def send() -> httpx.Response:
+            return self._http.request(
+                method,
+                path,
+                params=params,
+                json=json_body,
+                content=content,
+                headers=headers,
+                timeout=(
+                    httpx.USE_CLIENT_DEFAULT
+                    if timeout_s is None
+                    else httpx.Timeout(timeout_s, connect=10.0)
+                ),
+            )
+
+        return self._attempts(method, path, send, retry=retry, ok_status=ok_status)
+
+    def _attempts(
+        self,
+        method: str,
+        path: str,
+        send: Callable[[], httpx.Response],
+        *,
+        retry: bool,
+        ok_status: frozenset[int] = frozenset(),
+    ) -> httpx.Response:
+        """Call SEND until it has an answer to return, or raise the error."""
         if not path.startswith(_API) or "\\" in path:
             msg = f"A {PRODUCT.name} request must use a relative API path."
             raise ValueError(msg)
         attempt = 0
         while True:
             last = not retry or attempt >= self.retries
+            pause = self.backoff_s * 2**attempt
             try:
-                response = self._http.request(
-                    method,
-                    path,
-                    params=params,
-                    json=json_body,
-                    content=content,
-                    headers=headers,
-                    timeout=(
-                        httpx.USE_CLIENT_DEFAULT
-                        if timeout_s is None
-                        else httpx.Timeout(timeout_s, connect=10.0)
-                    ),
-                )
+                response = send()
             except httpx.TransportError as exc:
                 if last:
                     detail = f"{type(exc).__name__}: {exc}"
@@ -235,8 +274,63 @@ class Transport(ABC):
                         error_detail(response),
                         response,
                     )
-            self._sleep(self.backoff_s * 2**attempt)
+                pause = max(pause, min(_retry_after(response), _LONGEST_PAUSE_S))
+            self._sleep(pause)
             attempt += 1
+
+    def download_file(
+        self,
+        path: str,
+        target: Path,
+        *,
+        expected_sha256: str | None = None,
+        timeout_s: float = 300.0,
+    ) -> tuple[int, str]:
+        """Download the file of an API path to TARGET. Return its size and SHA-256.
+
+        The content goes in blocks to `<name>.part` next to TARGET, which
+        replaces TARGET when it is complete. A failure that a retry can fix
+        starts the file again. TARGET stays as it is when the download fails.
+        TIMEOUT_S limits the wait for the next bytes, not the whole download.
+
+        Raises:
+            ApiError: When the server refuses the file or does not send it.
+            ValueError: When the content does not have EXPECTED_SHA256.
+
+        """
+        part = target.with_name(f"{target.name}.part")
+        size, digest = 0, hashlib.sha256()
+
+        def send() -> httpx.Response:
+            nonlocal size, digest
+            with self._http.stream(
+                "GET",
+                path,
+                headers={"Accept": "*/*"},
+                timeout=httpx.Timeout(timeout_s, connect=10.0),
+            ) as response:
+                if not response.is_success:
+                    response.read()
+                    return response
+                size, digest = 0, hashlib.sha256()
+                with part.open("wb") as file:
+                    for block in response.iter_bytes(_BLOCK):
+                        file.write(block)
+                        digest.update(block)
+                        size += len(block)
+                return response
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._attempts("GET", path, send, retry=True)
+            sha256 = digest.hexdigest()
+            if expected_sha256 is not None and sha256 != expected_sha256.lower():
+                msg = f"{path} has the SHA-256 {sha256}, expected {expected_sha256}."
+                raise ValueError(msg)
+            part.replace(target)
+        finally:
+            part.unlink(missing_ok=True)
+        return size, sha256
 
     def _call(
         self,

@@ -545,6 +545,66 @@ class ExpectedContent(_Request):
     text: str | None = None
 
 
+class ExportAnalytics(_Model):
+    """Give the statistics of each day and the credits of this workspace only."""
+
+    metric_snapshots: list[dict[str, Any]]
+    credit_usage: list[dict[str, Any]]
+
+
+class ExportAvatar(_Model):
+    """Describe the picture of the workspace."""
+
+    content_type: str
+    sha256: str | None
+    download_path: str
+
+
+class ExportMedia(_Model):
+    """Describe one media file.
+
+    `download_path` is null when the original was deleted. An `optional` file
+    can be deleted before its download: the answer is then 410.
+    """
+
+    id: str
+    sha256: str
+    filename: str
+    type: str
+    content_type: str
+    size_bytes: int
+    duration: float | None
+    width: int | None
+    height: int | None
+    created_at: datetime
+    original_available: bool
+    original_deleted_at: datetime | None
+    download_path: str | None
+    optional: bool
+
+
+class ExportWebhooks(_Model):
+    """Give the webhooks and their deliveries of the last days."""
+
+    post_webhooks: list[dict[str, Any]]
+    post_webhook_deliveries: list[dict[str, Any]]
+
+
+class ExportWorkspace(_Model):
+    """Give the settings of the workspace. `reply_prompt` is the reply style."""
+
+    id: str
+    name: str
+    created_at: datetime
+    time_zone: str
+    main_language: str
+    spoken_languages: list[str]
+    reply_prompt: str | None
+    manual_task_lead_minutes: int
+    media_retention_days: int
+    avatar: ExportAvatar | None
+
+
 class ExternalPost(_Model):
     """Describe a post that Popster did not send, as the network shows it.
 
@@ -768,6 +828,19 @@ class MediaReference(_Request):
     alt_text: Annotated[str, Field(max_length=4096)] = ""
 
 
+class MediaVersion(_Model):
+    """Describe one file of a video that has more than one."""
+
+    id: str
+    size: int
+    duration: float | None
+    width: int | None
+    height: int | None
+    url: str
+    available: bool
+    networks: list[str]
+
+
 class MediaView(_Model):
     """Describe one stored file."""
 
@@ -791,6 +864,7 @@ class MediaView(_Model):
     failed_at: datetime | None = None
     failed_networks: list[str] | None = None
     titles: list[str]
+    versions: list[MediaVersion] | None = None
 
 
 class MetricBreakdown(_Model):
@@ -1085,6 +1159,8 @@ ProblemCode = Literal[
     "workspace_unavailable",
     "invalid_request",
     "unauthorized",
+    "confirmation_required",
+    "second_factor_required",
     "forbidden",
     "not_found",
     "conflict",
@@ -1794,6 +1870,31 @@ class WeeklyReport(_Model):
     networks: list[WeeklyNetwork]
 
 
+class WorkspaceExport(_Model):
+    """Give all data of a workspace at one moment.
+
+    `excluded` tells what the export leaves out. `schema_version` changes when
+    a field changes its meaning or goes away.
+    """
+
+    schema_version: int
+    exported_at: datetime
+    workspace: ExportWorkspace
+    members: list[dict[str, Any]]
+    invitations: list[dict[str, Any]]
+    channels: list[dict[str, Any]]
+    tags: list[dict[str, Any]]
+    templates: list[dict[str, Any]]
+    saved_replies: list[dict[str, Any]]
+    publications: list[dict[str, Any]]
+    inbox: list[dict[str, Any]]
+    analytics: ExportAnalytics
+    webhooks: ExportWebhooks
+    media: list[ExportMedia]
+    excluded: list[str]
+    notes: list[str]
+
+
 __all__ = [
     "AccessView",
     "AccessWorkspace",
@@ -1827,6 +1928,11 @@ __all__ = [
     "DeliverySummary",
     "EarlySend",
     "ExpectedContent",
+    "ExportAnalytics",
+    "ExportAvatar",
+    "ExportMedia",
+    "ExportWebhooks",
+    "ExportWorkspace",
     "ExternalPost",
     "FollowUpComment",
     "FollowUpContent",
@@ -1847,6 +1953,7 @@ __all__ = [
     "ManualTask",
     "MediaListView",
     "MediaReference",
+    "MediaVersion",
     "MediaView",
     "MetricBreakdown",
     "MetricDetailView",
@@ -1925,4 +2032,5 @@ __all__ = [
     "WebhookFailure",
     "WeeklyNetwork",
     "WeeklyReport",
+    "WorkspaceExport",
 ]

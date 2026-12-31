@@ -2494,6 +2494,283 @@
         "title": "ExpectedContent",
         "type": "object"
       },
+      "ExportAnalytics": {
+        "description": "Give the statistics of each day and the credits of this workspace only.",
+        "properties": {
+          "credit_usage": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Credit Usage",
+            "type": "array"
+          },
+          "metric_snapshots": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Metric Snapshots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metric_snapshots",
+          "credit_usage"
+        ],
+        "title": "ExportAnalytics",
+        "type": "object"
+      },
+      "ExportAvatar": {
+        "description": "Describe the picture of the workspace.",
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "download_path": {
+            "title": "Download Path",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          }
+        },
+        "required": [
+          "content_type",
+          "sha256",
+          "download_path"
+        ],
+        "title": "ExportAvatar",
+        "type": "object"
+      },
+      "ExportMedia": {
+        "description": "Describe one media file.\n\n`download_path` is null when the original was deleted. An `optional` file\ncan be deleted before its download: the answer is then 410.",
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "download_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Path"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "original_available": {
+            "title": "Original Available",
+            "type": "boolean"
+          },
+          "original_deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Deleted At"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "id",
+          "sha256",
+          "filename",
+          "type",
+          "content_type",
+          "size_bytes",
+          "duration",
+          "width",
+          "height",
+          "created_at",
+          "original_available",
+          "original_deleted_at",
+          "download_path",
+          "optional"
+        ],
+        "title": "ExportMedia",
+        "type": "object"
+      },
+      "ExportWebhooks": {
+        "description": "Give the webhooks and their deliveries of the last days.",
+        "properties": {
+          "post_webhook_deliveries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Post Webhook Deliveries",
+            "type": "array"
+          },
+          "post_webhooks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Post Webhooks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "post_webhooks",
+          "post_webhook_deliveries"
+        ],
+        "title": "ExportWebhooks",
+        "type": "object"
+      },
+      "ExportWorkspace": {
+        "description": "Give the settings of the workspace. `reply_prompt` is the reply style.",
+        "properties": {
+          "avatar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportAvatar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "main_language": {
+            "title": "Main Language",
+            "type": "string"
+          },
+          "manual_task_lead_minutes": {
+            "title": "Manual Task Lead Minutes",
+            "type": "integer"
+          },
+          "media_retention_days": {
+            "title": "Media Retention Days",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reply_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Prompt"
+          },
+          "spoken_languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spoken Languages",
+            "type": "array"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "time_zone",
+          "main_language",
+          "spoken_languages",
+          "reply_prompt",
+          "manual_task_lead_minutes",
+          "media_retention_days",
+          "avatar"
+        ],
+        "title": "ExportWorkspace",
+        "type": "object"
+      },
       "ExternalPost": {
         "description": "Describe a post that Popster did not send, as the network shows it.\n\nThe text fields are empty when Popster could not read the post.",
         "properties": {
@@ -3384,6 +3661,79 @@
         "title": "MediaReference",
         "type": "object"
       },
+      "MediaVersion": {
+        "description": "Describe one file of a video that has more than one.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Networks",
+            "type": "array"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "id",
+          "size",
+          "duration",
+          "width",
+          "height",
+          "url",
+          "available",
+          "networks"
+        ],
+        "title": "MediaVersion",
+        "type": "object"
+      },
       "MediaView": {
         "description": "Describe one stored file.",
         "properties": {
@@ -3520,6 +3870,13 @@
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/MediaVersion"
+            },
+            "title": "Versions",
+            "type": "array"
           },
           "width": {
             "anyOf": [
@@ -4850,6 +5207,8 @@
           "workspace_unavailable",
           "invalid_request",
           "unauthorized",
+          "confirmation_required",
+          "second_factor_required",
           "forbidden",
           "not_found",
           "conflict",
@@ -8017,6 +8376,134 @@
         ],
         "title": "WeeklyReport",
         "type": "object"
+      },
+      "WorkspaceExport": {
+        "description": "Give all data of a workspace at one moment.\n\n`excluded` tells what the export leaves out. `schema_version` changes when\na field changes its meaning or goes away.",
+        "properties": {
+          "analytics": {
+            "$ref": "#/components/schemas/ExportAnalytics"
+          },
+          "channels": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "inbox": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Inbox",
+            "type": "array"
+          },
+          "invitations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Invitations",
+            "type": "array"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/ExportMedia"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "publications": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Publications",
+            "type": "array"
+          },
+          "saved_replies": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Saved Replies",
+            "type": "array"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "templates": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Templates",
+            "type": "array"
+          },
+          "webhooks": {
+            "$ref": "#/components/schemas/ExportWebhooks"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/ExportWorkspace"
+          }
+        },
+        "required": [
+          "schema_version",
+          "exported_at",
+          "workspace",
+          "members",
+          "invitations",
+          "channels",
+          "tags",
+          "templates",
+          "saved_replies",
+          "publications",
+          "inbox",
+          "analytics",
+          "webhooks",
+          "media",
+          "excluded",
+          "notes"
+        ],
+        "title": "WorkspaceExport",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -10511,7 +10998,7 @@
     },
     "/api/v1/media": {
       "get": {
-        "description": "Search media by file name or by the title and text of its posts, newest first. Originals expire after the unused days of the workspace retention (read_media_storage gives them); history and thumbnails remain. Set available to true for media that a new post can use. Set library to true for one item per file, without files used only as a thumbnail or caption.",
+        "description": "Search media by file name or by the title and text of its posts, newest first. Originals expire after the unused days of the workspace retention (read_media_storage gives them); history and thumbnails remain. Set available to true for media that a new post can use. Set library to true for one item per video or image, without files used only as a thumbnail or caption. versions lists the files of a video that has several sizes, the best first.",
         "operationId": "list_media_api_v1_media_get",
         "parameters": [
           {
@@ -10629,7 +11116,7 @@
           "media"
         ],
         "x-mcp": {
-          "description": "Search media by file name or by the title and text of its posts, newest first. Originals expire after the unused days of the workspace retention (read_media_storage gives them); history and thumbnails remain. Set available to true for media that a new post can use. Set library to true for one item per file, without files used only as a thumbnail or caption.",
+          "description": "Search media by file name or by the title and text of its posts, newest first. Originals expire after the unused days of the workspace retention (read_media_storage gives them); history and thumbnails remain. Set available to true for media that a new post can use. Set library to true for one item per video or image, without files used only as a thumbnail or caption. versions lists the files of a video that has several sizes, the best first.",
           "name": "search_media"
         }
       }
@@ -10936,6 +11423,42 @@
           "description": "Read metadata and original availability for an uploaded file.",
           "name": "read_media"
         }
+      }
+    },
+    "/api/v1/media/{media_id}/content": {
+      "get": {
+        "description": "Download an original file. The answer is 410 after its deletion.",
+        "operationId": "read_content_api_v1_media__media_id__content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "title": "Media Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemAnswer"
+                }
+              }
+            },
+            "description": "Problems"
+          }
+        },
+        "summary": "Read Content",
+        "tags": [
+          "media"
+        ]
       }
     },
     "/api/v1/metrics": {
@@ -13199,6 +13722,91 @@
           "description": "Make a publication from a template: a draft unless the body sets stage. Review mode always gives stage=review.",
           "name": "use_template"
         }
+      }
+    },
+    "/api/v1/workspace/export": {
+      "get": {
+        "description": "Read all data of the workspace, and the paths of its media files.\n\nIt needs the role admin and costs no credits. The command `popster\nexport` writes the data and the files to a folder.",
+        "operationId": "export_workspace_api_v1_workspace_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemAnswer"
+                }
+              }
+            },
+            "description": "Problems"
+          }
+        },
+        "summary": "Export Workspace",
+        "tags": [
+          "workspaces"
+        ],
+        "x-client": true
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/avatar": {
+      "get": {
+        "description": "Download the picture of a workspace. The answer is 404 without a picture.",
+        "operationId": "read_workspace_avatar_api_v1_workspaces__workspace_id__avatar_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemAnswer"
+                }
+              }
+            },
+            "description": "Problems"
+          }
+        },
+        "summary": "Read Workspace Avatar",
+        "tags": [
+          "workspaces"
+        ]
       }
     }
   },
