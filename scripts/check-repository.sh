@@ -17,9 +17,9 @@ check_pytest() {
 }
 
 check_wheel() {
-  uv build --wheel --offline --out-dir "$tmp"
+  uv build --wheel --out-dir "$tmp"
   uv venv --python .venv/bin/python "$tmp/clean"
-  uv pip install --offline --python "$tmp/clean" "$tmp"/*.whl
+  uv pip install --python "$tmp/clean" "$tmp"/*.whl
   "$tmp/clean/bin/popster" --version
   "$tmp/clean/bin/popster" setup "$tmp/example"
   test -s "$tmp/example/.claude/skills/popster/SKILL.md"
