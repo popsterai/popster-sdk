@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """Private reports to the team of the product: find help, preview, send, follow."""
 
 from __future__ import annotations

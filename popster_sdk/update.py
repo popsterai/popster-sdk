@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """Keep the command and the skills of a working folder up to date.
 
 The newest release is the branch `stable`. A command looks for it once a day,

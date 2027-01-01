@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """Find, join or open a public GitHub issue about the product and its tools."""
 
 from __future__ import annotations

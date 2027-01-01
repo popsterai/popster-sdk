@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """Sign the command line in through the browser and keep its credentials.
 
 `login` uses the OAuth server of the product: the user approves the access in

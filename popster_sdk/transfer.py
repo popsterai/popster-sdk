@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """Send a large file in parts, and continue after a failure."""
 
 from __future__ import annotations

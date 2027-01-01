@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """The commands that each SDK has. An SDK adds its own to the same parser."""
 
 from __future__ import annotations

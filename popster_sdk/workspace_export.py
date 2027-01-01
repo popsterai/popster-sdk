@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """Write the data and the media of a workspace to a folder.
 
 The SDK reads the data of its product and makes a `WorkspaceExportPlan`. This

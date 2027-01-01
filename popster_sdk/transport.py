@@ -1,4 +1,4 @@
-# Generated from opendle-lib, src/opendle/sdk/runtime. Do not edit this copy.
+# Generated from the shared SDK runtime. Do not edit this copy.
 """HTTP transport of the client: token auth, retries, and errors."""
 
 from __future__ import annotations
