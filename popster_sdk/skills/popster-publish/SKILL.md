@@ -15,8 +15,8 @@ A publication is one post for one or more channels. Each channel has a delivery,
 4. Upload the files with `popster media upload FILE`, or with `popster_create_media_upload` and `popster_import_media`. Give each picture an `alt_text` when the channel supports it.
 5. Show the texts and the time to the user when they asked for a say in the draft. Else let the review queue do this.
 6. Check the request with `popster_check_publication` and correct each problem that it names.
-7. Send it with `popster_draft_publication` and a new `client_ref`. It always puts the post in the review queue. Use the same `client_ref` when you repeat a failed call.
-8. Give the user the link https://app.popster.ai/posts/review.
+7. Use `popster_draft_publication` with a new `client_ref` to put the post in review. Reuse that reference when retrying a failed call. If `created` is false, the response is the existing post, even if you changed the request.
+8. For a post in review, give the user the link https://app.popster.ai/posts/review.
 
 With the command, one line does steps 4, 6 and 7:
 
@@ -24,7 +24,9 @@ With the command, one line does steps 4, 6 and 7:
 popster post --channel CHANNEL_ID --text 'Fresh bread at seven.' --file bread.jpg --alt 'Three loaves on a wooden table' --at 2027-03-05T08:00:00+01:00
 ```
 
-`popster post --json post.json` takes a complete request, with overrides, threads and options. `--check` saves nothing.
+`popster post --json post.json` takes a complete request, with overrides, threads and options. `--check` skips post creation. Files given with `--file` are uploaded and kept in the Library even if the check fails. Reuse the returned media IDs in a JSON request.
+
+If the last PUT loses its response, look up the ticket's `media_id` with `popster_read_media`. The command does this automatically. Use `popster posts --client-ref REF` to find a submission by its exact reference.
 
 ## Plan a week
 

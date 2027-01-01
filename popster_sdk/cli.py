@@ -82,7 +82,9 @@ def _parser() -> argparse.ArgumentParser:
         "Schema: PublicationCreate.",
     )
     p.add_argument(
-        "--check", action="store_true", help="Stop after the check. Save no post."
+        "--check",
+        action="store_true",
+        help="Check without saving a post. Files given with --file are uploaded and kept in the Library.",
     )
 
     p = sub.add_parser("posts", help="List the posts, or read one.")
@@ -97,7 +99,12 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         choices=("scheduled", "sending", "published", "failed", "cancelled", "deleted"),
     )
-    p.add_argument("--order", choices=("time", "time_desc", "updated", "updated_asc"))
+    p.add_argument(
+        "--order",
+        choices=("time", "time_desc", "updated", "updated_asc", "submitted_asc"),
+    )
+    p.add_argument("--client-ref", help="Match this client reference exactly.")
+    p.add_argument("--updated-since", type=_time, metavar="TIME")
     p.add_argument("--channel", action="append", metavar="ID")
     p.add_argument("--search", metavar="WORDS")
     p.add_argument("--limit", type=int)
@@ -189,13 +196,22 @@ def post(args: argparse.Namespace, client: PopsterClient) -> tuple[Any, bool]:
     problems = as_json(client.check_publication(request))["problems"]
     if problems or args.check:
         media = [item.id for item in request.media]
-        return {"saved": False, "problems": problems, "media": media}, not problems
-    saved = as_json(client.create_publication(request).publication)
-    return {
-        "saved": True,
+        return {
+            "saved": False,
+            "problems": problems,
+            "media": media,
+            "uploaded": media if args.file else [],
+        }, not problems
+    result = client.create_publication(request)
+    saved = as_json(result.publication)
+    answer = {
+        "saved": result.created,
+        "created": result.created,
         **{key: saved[key] for key in ("id", "stage", "scheduled_at")},
-        "review": f"{client.api_url}/posts/review",
-    }, True
+    }
+    if saved["stage"] == "review":
+        answer["review"] = f"{client.api_url}/posts/review"
+    return answer, True
 
 
 def _posts(args: argparse.Namespace, client: PopsterClient) -> object:
@@ -205,6 +221,8 @@ def _posts(args: argparse.Namespace, client: PopsterClient) -> object:
         stage=args.stage,
         status=args.status,
         order=args.order,
+        client_ref=args.client_ref,
+        updated_since=args.updated_since,
         channel=args.channel,
         search=args.search,
         limit=args.limit,
@@ -232,9 +250,9 @@ def _command(args: argparse.Namespace, client: PopsterClient) -> int:
         case "media":
             emit(as_json(client.upload_media(args.file)))
         case "post":
-            answer, saved = post(args, client)
+            answer, success = post(args, client)
             emit(answer)
-            return 0 if saved else 1
+            return 0 if success else 1
         case "posts":
             emit(as_json(_posts(args, client)))
         case "inbox":

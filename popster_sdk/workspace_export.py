@@ -213,7 +213,7 @@ def _check_folder(root: Path, workspace_id: str) -> None:
         known = (manifest.get("product"), manifest.get("workspace_id"))
         if known == (PRODUCT.name, workspace_id):
             return
-    elif not (root / _README).exists():
+    elif not root.exists() or (root.is_dir() and not any(root.iterdir())):
         return
     msg = f"{root} has other files. Choose an empty folder for this export."
     raise ValueError(msg)

@@ -6,6 +6,7 @@ from mimetypes import guess_type
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from popster_sdk._base import PopsterError
 from popster_sdk._operations import Operations
 from popster_sdk.models import MediaView, UploadRequest
 from popster_sdk.transport import as_json, json_object
@@ -13,6 +14,9 @@ from popster_sdk.transport import as_json, json_object
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+
+_FILE_LIMIT = 2 * 1024**3
 
 
 class PopsterClient(Operations):
@@ -43,6 +47,9 @@ class PopsterClient(Operations):
         if size == 0:
             msg = f"{path} is empty."
             raise ValueError(msg)
+        if size > _FILE_LIMIT:
+            msg = f"{path} has {size} bytes. The limit is {_FILE_LIMIT}."
+            raise ValueError(msg)
         ticket = self.create_media_upload(
             UploadRequest(
                 name=path.name, content_type=content_type or guess_type(path.name)[0]
@@ -52,10 +59,31 @@ class PopsterClient(Operations):
             msg = f"{path} has {size} bytes. The limit is {ticket.max_bytes}."
             raise ValueError(msg)
         # Only the path: the file never goes to another host.
-        stored = self._send_parts(
-            path,
-            urlsplit(ticket.upload_url).path,
-            part_bytes=ticket.part_bytes,
-            on_progress=on_progress,
-        )
+        try:
+            stored = self._send_parts(
+                path,
+                urlsplit(ticket.upload_url).path,
+                part_bytes=ticket.part_bytes,
+                on_progress=on_progress,
+            )
+        except PopsterError as error:
+            # The final PUT consumes the ticket before the file finishes storing.
+            # A progress probe can get 404 even when the upload succeeded.
+            if ticket.media_id and error.status_code in {0, 404, 500}:
+                for attempt in range(self.retries + 1):
+                    if attempt:
+                        self._sleep(self.backoff_s * 2 ** (attempt - 1))
+                    try:
+                        return self.read_media(ticket.media_id)
+                    except PopsterError as lookup:
+                        if lookup.status_code != 404:
+                            raise
+            # The upload URL is a credential. Keep it out of error messages.
+            raise PopsterError(
+                "PUT",
+                "/api/v1/media/uploads",
+                error.status_code,
+                error.detail,
+                problems=error.problems,
+            ) from None
         return MediaView.model_validate(stored)

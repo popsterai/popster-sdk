@@ -8269,6 +8269,17 @@
             "title": "Max Bytes",
             "type": "integer"
           },
+          "media_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Id"
+          },
           "part_bytes": {
             "title": "Part Bytes",
             "type": "integer"
@@ -11272,7 +11283,7 @@
     },
     "/api/v1/media/uploads": {
       "post": {
-        "description": "Get an upload URL for a file of up to 2 GiB, valid for one hour after the last part. Send the raw file to upload_url with HTTP PUT and no Authorization header. A file of up to part_bytes goes in one PUT: `curl --fail -T clip.mp4 \"$upload_url\"`. Send a larger file in parts of up to part_bytes, in order, each with the header `Content-Range: bytes FIRST-LAST/TOTAL` (LAST is included). A part that is not the last answers 202 with received; a 409 answer gives the byte to send next, and an empty PUT with `Content-Range: bytes */TOTAL` answers received at any time. The last PUT answers with the stored media, as read_media gives it. Set name, and content_type and duration when known. Use this for a file that is too large for upload_media.",
+        "description": "Get an upload URL for a file of up to 2 GiB, valid for one hour after the last part. Send the raw file to upload_url with HTTP PUT and no Authorization header. A file of up to part_bytes goes in one PUT: `curl --fail -T clip.mp4 \"$upload_url\"`. Send a larger file in parts of up to part_bytes, in order, each with the header `Content-Range: bytes FIRST-LAST/TOTAL` (LAST is included). A part that is not the last answers 202 with received; a 409 answer gives the byte to send next, and an empty PUT with `Content-Range: bytes */TOTAL` gives progress while the upload is open. The last PUT returns the stored media. If its response is lost, call read_media with the media_id from this ticket. Set name, and content_type and duration when known. Use this for a file that is too large for upload_media.",
         "operationId": "create_upload_api_v1_media_uploads_post",
         "requestBody": {
           "content": {
@@ -11311,7 +11322,7 @@
           "media"
         ],
         "x-mcp": {
-          "description": "Get an upload URL for a file of up to 2 GiB, valid for one hour after the last part. Send the raw file to upload_url with HTTP PUT and no Authorization header. A file of up to part_bytes goes in one PUT: `curl --fail -T clip.mp4 \"$upload_url\"`. Send a larger file in parts of up to part_bytes, in order, each with the header `Content-Range: bytes FIRST-LAST/TOTAL` (LAST is included). A part that is not the last answers 202 with received; a 409 answer gives the byte to send next, and an empty PUT with `Content-Range: bytes */TOTAL` answers received at any time. The last PUT answers with the stored media, as read_media gives it. Set name, and content_type and duration when known. Use this for a file that is too large for upload_media.",
+          "description": "Get an upload URL for a file of up to 2 GiB, valid for one hour after the last part. Send the raw file to upload_url with HTTP PUT and no Authorization header. A file of up to part_bytes goes in one PUT: `curl --fail -T clip.mp4 \"$upload_url\"`. Send a larger file in parts of up to part_bytes, in order, each with the header `Content-Range: bytes FIRST-LAST/TOTAL` (LAST is included). A part that is not the last answers 202 with received; a 409 answer gives the byte to send next, and an empty PUT with `Content-Range: bytes */TOTAL` gives progress while the upload is open. The last PUT returns the stored media. If its response is lost, call read_media with the media_id from this ticket. Set name, and content_type and duration when known. Use this for a file that is too large for upload_media.",
           "name": "create_media_upload"
         }
       }
@@ -11934,7 +11945,7 @@
     },
     "/api/v1/publications": {
       "get": {
-        "description": "List publications by time, channel, tag, text, stage, delivery state (status) and author. Use order=updated with stage=review for the review queue. A page has 20 items by default and at most 50; next_cursor gives the next page, also with from and to: give it as cursor. An item has its title, text, tags, time and deliveries with state, URL, error and newest metrics. read_publication gives the media, options, comments, thread and the content of each delivery.",
+        "description": "List publications by time, channel, tag, text, stage, delivery state (status) and author. Use order=submitted_asc with stage=review for the oldest requests first. client_ref matches exactly. updated_since includes edits, delivery changes and metric reads since that instant. A page has 20 items by default and at most 50; next_cursor gives the next page, also with from and to: give it as cursor. An item has its title, text, tags, time and deliveries with state, URL, error and newest metrics. read_publication gives the media, options, comments, thread and the content of each delivery.",
         "operationId": "list_publications",
         "parameters": [
           {
@@ -11992,6 +12003,41 @@
           },
           {
             "in": "query",
+            "name": "client_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "updated_since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Updated Since"
+            }
+          },
+          {
+            "in": "query",
             "name": "order",
             "required": false,
             "schema": {
@@ -12000,7 +12046,8 @@
                 "time",
                 "time_desc",
                 "updated",
-                "updated_asc"
+                "updated_asc",
+                "submitted_asc"
               ],
               "title": "Order",
               "type": "string"
@@ -12200,7 +12247,7 @@
           "publications"
         ],
         "x-mcp": {
-          "description": "List publications by time, channel, tag, text, stage, delivery state (status) and author. Use order=updated with stage=review for the review queue. A page has 20 items by default and at most 50; next_cursor gives the next page, also with from and to: give it as cursor. An item has its title, text, tags, time and deliveries with state, URL, error and newest metrics. read_publication gives the media, options, comments, thread and the content of each delivery.",
+          "description": "List publications by time, channel, tag, text, stage, delivery state (status) and author. Use order=submitted_asc with stage=review for the oldest requests first. client_ref matches exactly. updated_since includes edits, delivery changes and metric reads since that instant. A page has 20 items by default and at most 50; next_cursor gives the next page, also with from and to: give it as cursor. An item has its title, text, tags, time and deliveries with state, URL, error and newest metrics. read_publication gives the media, options, comments, thread and the content of each delivery.",
           "name": "list_publications"
         }
       },

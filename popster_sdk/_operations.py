@@ -663,7 +663,7 @@ class Operations(BaseClient):
     def create_media_upload(
         self, body: UploadRequest | Mapping[str, Any]
     ) -> UploadTicket:
-        """Get an upload URL for a file of up to 2 GiB, valid for one hour after the last part. Send the raw file to upload_url with HTTP PUT and no Authorization header. A file of up to part_bytes goes in one PUT: `curl --fail -T clip.mp4 "$upload_url"`. Send a larger file in parts of up to part_bytes, in order, each with the header `Content-Range: bytes FIRST-LAST/TOTAL` (LAST is included). A part that is not the last answers 202 with received; a 409 answer gives the byte to send next, and an empty PUT with `Content-Range: bytes */TOTAL` answers received at any time. The last PUT answers with the stored media, as read_media gives it. Set name, and content_type and duration when known. Use this for a file that is too large for upload_media.
+        """Get an upload URL for a file of up to 2 GiB, valid for one hour after the last part. Send the raw file to upload_url with HTTP PUT and no Authorization header. A file of up to part_bytes goes in one PUT: `curl --fail -T clip.mp4 "$upload_url"`. Send a larger file in parts of up to part_bytes, in order, each with the header `Content-Range: bytes FIRST-LAST/TOTAL` (LAST is included). A part that is not the last answers 202 with received; a 409 answer gives the byte to send next, and an empty PUT with `Content-Range: bytes */TOTAL` gives progress while the upload is open. The last PUT returns the stored media. If its response is lost, call read_media with the media_id from this ticket. Set name, and content_type and duration when known. Use this for a file that is too large for upload_media.
 
         `POST /api/v1/media/uploads`
         """
@@ -804,7 +804,10 @@ class Operations(BaseClient):
             ]
         ]
         | None = None,
-        order: Literal["time", "time_desc", "updated", "updated_asc"] | None = None,
+        client_ref: str | None = None,
+        updated_since: datetime | None = None,
+        order: Literal["time", "time_desc", "updated", "updated_asc", "submitted_asc"]
+        | None = None,
         cursor: str | None = None,
         limit: int | None = None,
         from_: datetime | None = None,
@@ -816,7 +819,7 @@ class Operations(BaseClient):
         author: Literal["user", "agent"] | None = None,
         origin: Literal["popster", "all"] | None = None,
     ) -> PublicationPage:
-        """List publications by time, channel, tag, text, stage, delivery state (status) and author. Use order=updated with stage=review for the review queue. A page has 20 items by default and at most 50; next_cursor gives the next page, also with from and to: give it as cursor. An item has its title, text, tags, time and deliveries with state, URL, error and newest metrics. read_publication gives the media, options, comments, thread and the content of each delivery.
+        """List publications by time, channel, tag, text, stage, delivery state (status) and author. Use order=submitted_asc with stage=review for the oldest requests first. client_ref matches exactly. updated_since includes edits, delivery changes and metric reads since that instant. A page has 20 items by default and at most 50; next_cursor gives the next page, also with from and to: give it as cursor. An item has its title, text, tags, time and deliveries with state, URL, error and newest metrics. read_publication gives the media, options, comments, thread and the content of each delivery.
 
         `GET /api/v1/publications`
         """
@@ -827,6 +830,8 @@ class Operations(BaseClient):
                 params={
                     "stage": stage,
                     "status": status,
+                    "client_ref": client_ref,
+                    "updated_since": updated_since,
                     "order": order,
                     "cursor": cursor,
                     "limit": limit,

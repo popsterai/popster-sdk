@@ -1839,6 +1839,7 @@ class UploadTicket(_Model):
     """Give the URL that takes the file with `PUT`, in one or more parts."""
 
     upload_url: str
+    media_id: str | None = None
     expires_at: datetime
     max_bytes: int
     part_bytes: int

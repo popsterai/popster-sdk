@@ -132,6 +132,7 @@ class Service:
         self.problems = []
         self.uploaded = 0
         self.lose_part = False
+        self.existing_post = None
 
     def __call__(self, request):
         assert request.url.host == "popster.example.org"
@@ -166,6 +167,10 @@ class Service:
                 self.checked.append(body)
                 return httpx.Response(200, json={"problems": self.problems})
             case "POST", "/publications":
+                if self.existing_post:
+                    return httpx.Response(
+                        200, json={"publication": self.existing_post, "created": False}
+                    )
                 self.created.append(body)
                 return httpx.Response(
                     201, json={"publication": publication(body), "created": True}
@@ -295,6 +300,61 @@ def test_a_large_file_continues_after_a_lost_part(service, tmp_path, capsys):
     assert "The limit is 100" in capsys.readouterr().err
 
 
+def test_an_oversize_file_does_not_reserve_a_ticket(service, tmp_path, capsys):
+    file = tmp_path / "large.mp4"
+    with file.open("wb") as handle:
+        handle.truncate(2 * 1024**3 + 1)
+    assert run(["media", "upload", str(file)]) == 1
+    assert "The limit is" in capsys.readouterr().err
+    assert service.queries == []
+
+
+def test_a_lost_final_answer_recovers_the_media_without_reupload(service, tmp_path):
+    file = tmp_path / "bread.jpg"
+    file.write_bytes(b"0123456789")
+    reads = 0
+
+    def handle(request):
+        nonlocal reads
+        if request.url.path == "/api/v1/media/m1":
+            reads += 1
+            assert request.headers["authorization"] == "Bearer fictional"
+            if reads == 1:
+                return httpx.Response(404)
+            return httpx.Response(200, json=media(file.name))
+        response = service(request)
+        if request.method == "POST":
+            return httpx.Response(201, json={**response.json(), "media_id": "m1"})
+        if request.headers["content-range"] == "bytes 8-9/10":
+            raise httpx.ReadError("connection lost")
+        if request.headers["content-range"] == "bytes */10":
+            return httpx.Response(404)
+        return response
+
+    with PopsterClient(
+        ORIGIN, "fictional", transport=httpx.MockTransport(handle), sleep=lambda _: None
+    ) as client:
+        assert client.upload_media(file).id == "m1"
+    assert service.uploaded == 10
+    assert service.parts == [
+        "bytes 0-3/10",
+        "bytes 4-7/10",
+        "bytes 8-9/10",
+        "bytes */10",
+    ]
+
+
+def test_check_reports_the_upload_but_saves_no_post(service, tmp_path, capsys):
+    file = tmp_path / "bread.jpg"
+    file.write_bytes(b"0123")
+    assert run(["post", "--channel", "ch1", "--file", str(file), "--check"]) == 0
+    result = output(capsys)
+    assert result["saved"] is False
+    assert result["uploaded"] == ["m1"]
+    assert service.uploaded == 4
+    assert not service.created
+
+
 def test_a_post_goes_to_the_review_queue(service, tmp_path, capsys):
     file = tmp_path / "bread.jpg"
     file.write_bytes(b"0123")
@@ -304,6 +364,7 @@ def test_a_post_goes_to_the_review_queue(service, tmp_path, capsys):
     assert run(arguments) == 0
     answer = output(capsys)
     assert answer["review"] == ORIGIN + "/posts/review"
+    assert answer["created"] is True
     assert answer["stage"] == "review"
     (body,) = service.created
     assert service.checked == [body]
@@ -327,6 +388,20 @@ def test_a_post_with_a_problem_is_not_saved(service, capsys):
     service.problems = []
     assert run(["post", "--channel", "ch1", "--text", "Short", "--check"]) == 0
     assert output(capsys)["saved"] is False
+    assert not service.created
+
+
+def test_a_reused_reference_returns_the_existing_post(service, tmp_path, capsys):
+    request = {"kind": "text", "channels": ["ch1"], "text": "Hi", "client_ref": "one"}
+    service.existing_post = publication({**request, "stage": "released"})
+    file = tmp_path / "post.json"
+    file.write_text(json.dumps({**request, "text": "Changed"}))
+    assert run(["post", "--json", str(file)]) == 0
+    answer = output(capsys)
+    assert answer["created"] is False
+    assert answer["saved"] is False
+    assert answer["stage"] == "released"
+    assert "review" not in answer
     assert not service.created
 
 
@@ -368,6 +443,11 @@ def test_posts_and_inbox(service, capsys):
     assert service.queries[-1] == (
         "/publications",
         {"stage": "review", "order": "updated"},
+    )
+    assert run(["posts", "--client-ref", "one", "--order", "submitted_asc"]) == 0
+    assert service.queries[-1] == (
+        "/publications",
+        {"client_ref": "one", "order": "submitted_asc"},
     )
     assert run(["inbox", "--kind", "comment"]) == 0
     assert service.queries[-1] == ("/inbox", {"state": "new", "kind": "comment"})
