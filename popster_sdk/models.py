@@ -76,6 +76,7 @@ class Action(_Model):
     error: str | None
     error_dismissed_at: datetime | None = None
     warnings: list[PostWarning] | None = None
+    media: list[PostMediaView] | None = None
     waiting: bool = False
 
 

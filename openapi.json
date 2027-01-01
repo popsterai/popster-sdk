@@ -139,6 +139,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/PostMediaView"
+            },
+            "title": "Media",
+            "type": "array"
+          },
           "published_at": {
             "anyOf": [
               {
