@@ -3,7 +3,7 @@ version: 2
 updates:
   - package-ecosystem: uv
     directory: /
-    assignees: [tubededentifrice]
+    assignees: [tubededentifrice-dev]
     schedule:
       interval: weekly
     cooldown:
@@ -23,7 +23,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
-    assignees: [tubededentifrice]
+    assignees: [tubededentifrice-dev]
     schedule:
       interval: weekly
     cooldown:
