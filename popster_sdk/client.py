@@ -35,13 +35,17 @@ class PopsterClient(Operations):
         self,
         path: Path,
         *,
+        name: str | None = None,
         content_type: str | None = None,
+        duration: float | None = None,
         on_progress: Callable[[int, int], None] | None = None,
     ) -> MediaView:
         """Upload a picture or a video of up to 2 GiB and return the stored media.
 
         A large file goes in parts, and a failed part continues where it
-        stopped. ON_PROGRESS gets the sent and the total byte count.
+        stopped. NAME overrides the filename of PATH (and is used to guess
+        CONTENT_TYPE when omitted). DURATION is the media length in seconds
+        when known. ON_PROGRESS gets the sent and the total byte count.
         """
         size = path.stat().st_size
         if size == 0:
@@ -50,11 +54,18 @@ class PopsterClient(Operations):
         if size > _FILE_LIMIT:
             msg = f"{path} has {size} bytes. The limit is {_FILE_LIMIT}."
             raise ValueError(msg)
-        ticket = self.create_media_upload(
-            UploadRequest(
-                name=path.name, content_type=content_type or guess_type(path.name)[0]
+        upload_name = path.name if name is None else name
+        resolved_content_type = content_type or guess_type(upload_name)[0]
+        request = (
+            UploadRequest(name=upload_name, content_type=resolved_content_type)
+            if duration is None
+            else UploadRequest(
+                name=upload_name,
+                content_type=resolved_content_type,
+                duration=duration,
             )
         )
+        ticket = self.create_media_upload(request)
         if size > ticket.max_bytes:
             msg = f"{path} has {size} bytes. The limit is {ticket.max_bytes}."
             raise ValueError(msg)

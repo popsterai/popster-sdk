@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from popster_sdk import PopsterClient, PopsterError, install
 from popster_sdk.cli import _parser, run
@@ -126,6 +127,7 @@ class Service:
     def __init__(self):
         self.created = []
         self.checked = []
+        self.uploads = []
         self.parts = []
         self.queries = []
         self.reports = []
@@ -150,7 +152,9 @@ class Service:
             case "GET", "/channels":
                 return httpx.Response(200, json=[CHANNEL])
             case "POST", "/media/uploads":
+                self.uploads.append(body)
                 self.name = body["name"]
+                self.uploaded = 0
                 return httpx.Response(
                     201,
                     json={
@@ -306,6 +310,59 @@ def test_an_oversize_file_does_not_reserve_a_ticket(service, tmp_path, capsys):
         handle.truncate(2 * 1024**3 + 1)
     assert run(["media", "upload", str(file)]) == 1
     assert "The limit is" in capsys.readouterr().err
+    assert service.queries == []
+
+
+def test_upload_media_defaults_are_backward_compatible(service, tmp_path):
+    photo = tmp_path / "bread.jpg"
+    photo.write_bytes(b"0123")
+    unknown = tmp_path / "abc123"
+    unknown.write_bytes(b"0123")
+    with PopsterClient.from_env() as client:
+        assert client.upload_media(photo).name == "bread.jpg"
+        assert client.upload_media(unknown).name == "abc123"
+    assert service.uploads == [
+        {"name": "bread.jpg", "content_type": "image/jpeg"},
+        {"name": "abc123", "content_type": None},
+    ]
+
+
+def test_upload_media_accepts_explicit_name_and_duration(service, tmp_path):
+    file = tmp_path / "9f86d081884c7d65"
+    file.write_bytes(b"0123")
+    with PopsterClient.from_env() as client:
+        stored = client.upload_media(
+            file,
+            name="master.mp4",
+            content_type="video/mp4",
+            duration=12.5,
+        )
+        zero = client.upload_media(file, name="still.mp4", duration=0.0)
+    assert stored.name == "master.mp4"
+    assert zero.name == "still.mp4"
+    assert service.uploads == [
+        {"name": "master.mp4", "content_type": "video/mp4", "duration": 12.5},
+        {"name": "still.mp4", "content_type": "video/mp4", "duration": 0.0},
+    ]
+
+
+def test_upload_media_guesses_content_type_from_explicit_name(service, tmp_path):
+    file = tmp_path / "abc123"
+    file.write_bytes(b"0123")
+    with PopsterClient.from_env() as client:
+        stored = client.upload_media(file, name="clip.mp4")
+    assert stored.name == "clip.mp4"
+    assert service.uploads == [{"name": "clip.mp4", "content_type": "video/mp4"}]
+
+
+def test_upload_media_validates_explicit_name_and_duration(service, tmp_path):
+    file = tmp_path / "abc123"
+    file.write_bytes(b"0123")
+    with PopsterClient.from_env() as client:
+        with pytest.raises(ValidationError):
+            client.upload_media(file, name="")
+        with pytest.raises(ValidationError):
+            client.upload_media(file, name="clip.mp4", duration=-1.0)
     assert service.queries == []
 
 
