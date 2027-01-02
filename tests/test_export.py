@@ -233,3 +233,21 @@ def test_a_member_who_is_not_an_admin_gets_the_reason(service, tmp_path, capsys)
     assert "Only an admin of the workspace" in error
     assert "popster login" in error
     assert not folder.exists()
+
+
+def test_an_incomplete_answer_writes_no_export(service, tmp_path, capsys):
+    del service.export["inbox"]
+    folder = tmp_path / "copy"
+    code, error = export(folder, capsys)
+    assert code == 1
+    assert "inbox" in error
+    assert not folder.exists()
+
+
+def test_the_data_files_have_the_values_of_the_server(service, tmp_path, capsys):
+    service.export["inbox"] = [{"text": "Été 🥖", "at": "2026-01-01T00:00:00+02:00"}]
+    service.export["media"][0]["new_field"] = {"later": 1}
+    folder = tmp_path / "copy"
+    assert export(folder, capsys)[0] == 0
+    for name in ("inbox", "media", "analytics", "webhooks"):
+        assert read(folder, f"data/{name}.json") == service.export[name]
