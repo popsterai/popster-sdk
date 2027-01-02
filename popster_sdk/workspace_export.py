@@ -15,6 +15,7 @@ import sys
 import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,7 +25,8 @@ from .product import PRODUCT
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
+    from typing import TextIO
 
     from .transport import Transport
 
@@ -148,12 +150,14 @@ def add_export_parser(sub: Any) -> argparse.ArgumentParser:
     return p
 
 
-def _write_text(path: Path, text: str) -> None:
+@contextmanager
+def _replacing(path: Path) -> Generator[TextIO]:
     """Replace a file at once, so that no reader gets a part of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f"{path.name}.part")
     try:
-        part.write_text(text, "utf-8", newline="\n")
+        with part.open("w", encoding="utf-8", newline="\n") as file:
+            yield file
         part.replace(path)
     finally:
         part.unlink(missing_ok=True)
@@ -169,8 +173,10 @@ def _json_value(value: object) -> Any:
 
 def write_json_atomic(path: Path, data: Any) -> None:
     """Replace a JSON file at once. DATA can contain response models."""
-    text = json.dumps(data, indent=2, ensure_ascii=False, default=_json_value)
-    _write_text(path, text + "\n")
+    with _replacing(path) as file:
+        # In blocks: the text of a large workspace has hundreds of megabytes.
+        json.dump(data, file, indent=2, ensure_ascii=False, default=_json_value)
+        file.write("\n")
 
 
 def _inside(root: Path, path: str) -> Path:
@@ -415,7 +421,8 @@ def run_workspace_export(
         _download_all(transport, root, media, results, concurrency=concurrency, say=say)
     complete = all(result.status != "failed" for result in results)
     final = manifest(complete=complete)
-    _write_text(root / _README, _readme(plan, final, root))
+    with _replacing(root / _README) as file:
+        file.write(_readme(plan, final, root))
     write_json_atomic(root / _MANIFEST, final)
     entries: list[dict[str, Any]] = final.pop("media")
     summary = {

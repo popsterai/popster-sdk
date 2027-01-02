@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pydantic_core import from_json
+
 from popster_sdk._base import PopsterError
-from popster_sdk.transport import as_json
+from popster_sdk.models import WorkspaceExport
+from popster_sdk.transport import json_object
 from popster_sdk.workspace_export import (
     ExportMediaItem,
     WorkspaceExportPlan,
@@ -17,7 +20,6 @@ if TYPE_CHECKING:
     import argparse
 
     from popster_sdk.client import PopsterClient
-    from popster_sdk.models import WorkspaceExport
 
 _PICTURES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 # The data files, each with the parts of the export that it has.
@@ -27,11 +29,20 @@ _GROUPS = {
     "library": ("tags", "templates", "saved_replies"),
 }
 _PARTS = ("channels", "publications", "inbox", "analytics", "webhooks", "media")
+# The large parts go to the files as they are: no model and no copy of them.
+_UNREAD = {
+    "channels": [],
+    "publications": [],
+    "inbox": [],
+    "analytics": {"metric_snapshots": [], "credit_usage": []},
+    "webhooks": {"post_webhooks": [], "post_webhook_deliveries": []},
+}
 
 
-def _read(client: PopsterClient) -> WorkspaceExport:
+def _read(client: PopsterClient) -> dict[str, Any]:
     try:
-        return client.export_workspace()
+        answer = client._call_raw("GET", "/api/v1/workspace/export")
+        return json_object(from_json(answer.content))
     except PopsterError as exc:
         if exc.status_code != 403:
             raise
@@ -74,9 +85,10 @@ def _files(export: WorkspaceExport) -> list[ExportMediaItem]:
     return items
 
 
-def plan(export: WorkspaceExport) -> WorkspaceExportPlan:
+def plan(data: dict[str, Any]) -> WorkspaceExportPlan:
     """Return the files of an export: the JSON data in `data/`, then the media."""
-    data: dict[str, Any] = as_json(export)
+    unread = {part: empty for part, empty in _UNREAD.items() if part in data}
+    export = WorkspaceExport.model_validate({**data, **unread})
     files = {
         f"data/{name}.json": {part: data[part] for part in parts}
         for name, parts in _GROUPS.items()

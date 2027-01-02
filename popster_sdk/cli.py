@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,12 +16,16 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from popster_sdk.client import PopsterClient
+    from popster_sdk.models import MediaView
 
 _CHANNEL_KEYS = ("id", "network", "name", "handle", "tags", "status", "publish_enabled")
 _POST_FIELDS = ("channel", "text", "title", "kind", "file", "alt", "at", "tag")
 _LOCAL_COMMANDS = frozenset({"setup", "skills", "logout", "update", "feedback"})
 _FEEDBACK_KINDS = ("bug", "feature", "improvement")
 _EXPORT_MOST_DOWNLOADS = 16
+# The seconds between two lines about an upload, and about its interruption.
+_REPORT_S = 10.0
+_REPORT_RETRY_S = 30.0
 
 
 class _VersionAction(argparse.Action):
@@ -303,6 +308,47 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _UploadReport:
+    """Tell on stderr how a long upload goes. A short one has no output."""
+
+    def __init__(self, path: Path) -> None:
+        self.name = path.name
+        self.told = time.monotonic()
+        self.percent = 0
+        self.stopped = False
+
+    def _say(self, text: str) -> None:
+        self.told = time.monotonic()
+        print(f"{PRODUCT.command}: {self.name}: {text}", file=sys.stderr, flush=True)
+
+    def progress(self, sent: int, total: int) -> None:
+        """Tell the progress each 10 seconds, and after an interruption."""
+        self.percent = sent * 100 // total
+        if self.stopped or time.monotonic() - self.told >= _REPORT_S:
+            again = "continues, " if self.stopped else ""
+            self.stopped = False
+            self._say(f"{again}{self.percent}% of {total / 1e6:.0f} MB sent")
+
+    def retry(self, reason: str, left: float) -> None:
+        """Tell an interruption at once, and then that it goes on."""
+        if self.stopped and time.monotonic() - self.told < _REPORT_RETRY_S:
+            return
+        still = "still " if self.stopped else ""
+        self.stopped = True
+        self._say(
+            f"{still}interrupted at {self.percent}%: {reason.rstrip('.')}. "
+            f"Trying again for up to {left:.0f} s."
+        )
+
+
+def _upload(client: PopsterClient, path: Path) -> MediaView:
+    """Upload a file. The same command continues it after a failure."""
+    report = _UploadReport(path)
+    return client.upload_media(
+        path, on_progress=report.progress, on_retry=report.retry, resume=True
+    )
+
+
 def channels(client: PopsterClient, channel_id: str | None) -> object:
     """Return a short list, or one channel with its capabilities and options."""
     from popster_sdk.transport import as_json
@@ -338,7 +384,7 @@ def _from_options(args: argparse.Namespace, client: PopsterClient) -> dict[str, 
             msg = f"No file {path}."
             raise ValueError(msg)
     text = sys.stdin.read() if args.text == "-" else args.text or ""
-    stored = [client.upload_media(path) for path in files]
+    stored = [_upload(client, path) for path in files]
     from popster_sdk.models import MediaReference
 
     return {
@@ -439,7 +485,7 @@ def _command(args: argparse.Namespace, client: PopsterClient) -> int:
         case "media":
             from popster_sdk.transport import as_json
 
-            _emit(as_json(client.upload_media(args.file)))
+            _emit(as_json(_upload(client, args.file)))
         case "post":
             answer, success = post(args, client)
             _emit(answer)

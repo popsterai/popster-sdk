@@ -20,7 +20,7 @@ popster login
 popster whoami
 ```
 
-`stable` is always the newest release. The command looks for a new release once a day and installs it, with the skills of the working folder. Set `POPSTER_NO_UPDATE=1` to turn this off.
+`stable` is always the newest release. The command looks for a new release once a day in the background. The next command installs it, with the skills of the working folder. Set `POPSTER_NO_UPDATE=1` to turn this off.
 
 Put a post in the review queue:
 
@@ -29,6 +29,8 @@ popster channels
 popster post --channel CHANNEL_ID --text 'Fresh bread at seven.' \
   --file bread.jpg --alt 'Three loaves on a wooden table' --at 2027-03-05T08:00:00+01:00
 ```
+
+An upload goes on after a lost connection of up to 5 minutes. When it stops, run the same command again within an hour: a file of 16 MiB or more continues where it stopped.
 
 Copy a complete workspace, with its data and media, to a folder. This needs the role admin:
 

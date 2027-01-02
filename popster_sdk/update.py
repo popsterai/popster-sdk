@@ -1,9 +1,11 @@
 # Generated from the shared SDK runtime. Do not edit this copy.
 """Keep the command and the skills of a working folder up to date.
 
-The newest release is the branch `stable`. A command looks for it once a day,
-after its own work, and only when `uv tool install` made the installation. The
-variable `<PREFIX>_NO_UPDATE=1` turns this off.
+The newest release is the branch `stable`. Once a day a command starts a check
+in another process and does not wait for it: GitHub can be slow or absent. The
+next command finds the answer and installs the release after its own work. Only
+an installation of `uv tool install` does this, and the variable
+`<PREFIX>_NO_UPDATE=1` turns it off.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ from . import auth, install
 from .product import PRODUCT
 
 _DAY_S = 86400
+# The automatic installation must not hold a command for long.
+_AUTOMATIC_INSTALL_S = 60.0
 
 
 def _run(*command: str, timeout_s: float) -> str:
@@ -60,30 +64,62 @@ def newest_commit() -> str:
     return listed.split()[0]
 
 
-def update() -> dict[str, Any]:
-    """Install the newest release. The next command runs it."""
-    source = PRODUCT.install_source
-    if not managed():
-        msg = f"This is not a uv tool. Install it with: uv tool install '{source}'"
-        raise ValueError(msg)
-    current, newest = installed_commit(), newest_commit()
-    if current == newest:
-        return {"version": PRODUCT.version, "updated": False}
+def _install(timeout_s: float) -> None:
     uv = shutil.which("uv")
     if uv is None:
         msg = "Install uv: https://docs.astral.sh/uv/"
         raise ValueError(msg)
-    _run(uv, "tool", "install", "--force", "--reinstall", source, timeout_s=180)
+    source = PRODUCT.install_source
+    _run(uv, "tool", "install", "--force", "--reinstall", source, timeout_s=timeout_s)
+
+
+def update() -> dict[str, Any]:
+    """Install the newest release. The next command runs it."""
+    if not managed():
+        source = PRODUCT.install_source
+        msg = f"This is not a uv tool. Install it with: uv tool install '{source}'"
+        raise ValueError(msg)
+    newest = newest_commit()
+    if installed_commit() == newest:
+        return {"version": PRODUCT.version, "updated": False}
+    _install(180)
     return {"previous": PRODUCT.version, "updated": True, "commit": newest}
 
 
-def _due() -> bool:
-    """Tell whether the daily check is due, and count this one."""
-    path = auth.config_dir() / "update.json"
-    if time.time() - float(auth.read_json(path).get("checked_at", 0)) < _DAY_S:
-        return False
-    auth.write_private(path, {"checked_at": time.time()})
-    return True
+def _state() -> Path:
+    return auth.config_dir() / "update.json"
+
+
+def check() -> None:
+    """Record the newest release for the next command."""
+    state = auth.read_json(_state())
+    auth.write_private(_state(), {**state, "newest": newest_commit()})
+
+
+def _start_check() -> None:
+    """Run `check` in a process that outlives this one and has no output."""
+    subprocess.Popen(
+        [sys.executable, "-P", "-m", __name__],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _automatic() -> None:
+    """Install the release that a check found, or start the daily check."""
+    state = auth.read_json(_state())
+    newest = state.get("newest")
+    if newest is None and time.time() - float(state.get("checked_at", 0)) < _DAY_S:
+        return
+    # Also after a failure, the next try is in a day.
+    auth.write_private(_state(), {"checked_at": time.time()})
+    if newest is None:
+        _start_check()
+    elif newest != installed_commit():
+        _say("installing a new version.")
+        _install(_AUTOMATIC_INSTALL_S)
 
 
 def _say(text: str) -> None:
@@ -100,7 +136,11 @@ def after_command() -> None:
             kept = install.refresh(folder).kept
             note = f" Kept your version of {', '.join(kept)}." if kept else ""
             _say(f"updated the skills in {folder}.{note}")
-        if managed() and _due() and update()["updated"]:
-            _say("installed a new version.")
+        if managed():
+            _automatic()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         _say(f"the automatic update did not run: {exc}")
+
+
+if __name__ == "__main__":
+    check()

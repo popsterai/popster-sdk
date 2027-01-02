@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import importlib
 import json
 import os
 import random
@@ -13,13 +14,10 @@ import time
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 from urllib.parse import quote
 
 import httpx
-
-from .auth import LoginError, api_origin, stored_login
-from .product import PRODUCT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -34,6 +32,8 @@ _PARTIAL_CONTENT = 206
 _RANGE_NOT_SATISFIABLE = 416
 # A server that asks for a longer pause gets the next attempt after this time.
 _LONGEST_PAUSE_S = 60.0
+# A connection that takes no byte for this time is lost.
+_WRITE_STALL_S = 60.0
 
 
 class ApiError(RuntimeError):
@@ -75,18 +75,19 @@ def error_detail(response: httpx.Response) -> str:
     return detail if isinstance(detail, str) else json.dumps(detail)[:2000]
 
 
-def _retry_after(response: httpx.Response) -> float:
-    """Return the pause in seconds that the server asks for, or 0."""
+def retry_after(response: httpx.Response) -> float:
+    """Return the pause in seconds that the server asks for, up to a minute, or 0."""
     value = response.headers.get("Retry-After", "").strip()
     if value.isdecimal():
-        return float(value)
+        return min(float(value), _LONGEST_PAUSE_S)
     try:
         date = parsedate_to_datetime(value)
     except ValueError:
         return 0.0
     if date.tzinfo is None:
         date = date.replace(tzinfo=UTC)
-    return max(0.0, (date - datetime.now(UTC)).total_seconds())
+    pause = (date - datetime.now(UTC)).total_seconds()
+    return min(max(0.0, pause), _LONGEST_PAUSE_S)
 
 
 def segment(value: object) -> str:
@@ -99,10 +100,10 @@ def request_body[M: BaseModel](model: type[M], value: M | Mapping[str, Any]) -> 
     return value if isinstance(value, model) else model.model_validate(value)
 
 
-def json_object(data: object) -> dict[str, Any]:
+def json_object(data: object, *, product_name: str = "API") -> dict[str, Any]:
     """Return a JSON object answer."""
     if not isinstance(data, dict):
-        msg = f"{PRODUCT.name} sent {type(data).__name__}, expected a JSON object."
+        msg = f"{product_name} sent {type(data).__name__}, expected a JSON object."
         raise TypeError(msg)
     return cast("dict[str, Any]", data)
 
@@ -162,6 +163,8 @@ def _range_total(response: httpx.Response, start: int) -> int | None:
 class Transport(ABC):
     """One HTTP connection pool with the access of one workspace."""
 
+    product_name: ClassVar[str] = "API"
+
     def __init__(
         self,
         api_url: str,
@@ -210,14 +213,16 @@ class Transport(ABC):
         The variables have the prefix of the product: `<PREFIX>_API_TOKEN`, and
         `<PREFIX>_API_URL` for another origin than the public app.
         """
-        url = api_origin()
-        token = os.environ.get(PRODUCT.variable("API_TOKEN"), "").strip()
+        auth: Any = importlib.import_module(".auth", __package__)
+        product: Any = importlib.import_module(".product", __package__).PRODUCT
+        url: str = auth.api_origin()
+        token = os.environ.get(product.variable("API_TOKEN"), "").strip()
         if token:
             return cls(url, token, **options)
-        login = stored_login(url)
+        login: httpx.Auth | None = auth.stored_login(url)
         if login is None:
-            msg = f"Not signed in to {url}. Run `{PRODUCT.command} login`."
-            raise LoginError(msg)
+            msg = f"Not signed in to {url}. Run `{product.command} login`."
+            raise auth.LoginError(msg)
         return cls(url, login, **options)
 
     @abstractmethod
@@ -279,15 +284,17 @@ class Transport(ABC):
                 timeout=(
                     httpx.USE_CLIENT_DEFAULT
                     if timeout_s is None
-                    else httpx.Timeout(timeout_s, connect=10.0)
+                    else httpx.Timeout(
+                        timeout_s, connect=10.0, write=min(timeout_s, _WRITE_STALL_S)
+                    )
                 ),
             )
 
         return self._attempts(method, path, send, retry=retry, ok_status=ok_status)
 
-    def _backoff(self, attempt: int) -> float:
+    def _backoff(self, attempt: int, longest_s: float = _LONGEST_PAUSE_S) -> float:
         """Spread concurrent retries over the second half of each interval."""
-        ceiling = min(self.backoff_s * 2**attempt, _LONGEST_PAUSE_S)
+        ceiling = min(self.backoff_s * 2**attempt, longest_s)
         return random.uniform(ceiling / 2, ceiling)
 
     def _attempts(
@@ -301,7 +308,7 @@ class Transport(ABC):
     ) -> httpx.Response:
         """Call SEND until it has an answer to return, or raise the error."""
         if not path.startswith(_API) or "\\" in path:
-            msg = f"A {PRODUCT.name} request must use a relative API path."
+            msg = f"{self.product_name} requests must use a relative API path."
             raise ValueError(msg)
         attempt = 0
         while True:
@@ -324,7 +331,7 @@ class Transport(ABC):
                         error_detail(response),
                         response,
                     )
-                pause = max(pause, min(_retry_after(response), _LONGEST_PAUSE_S))
+                pause = max(pause, retry_after(response))
             self._sleep(pause)
             attempt += 1
 

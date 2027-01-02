@@ -1,6 +1,7 @@
 """Exercise the package with synthetic data and an in-memory transport."""
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from popster_sdk import PopsterClient, PopsterError, install
+from popster_sdk import PopsterClient, PopsterError, auth, install
 from popster_sdk.cli import _parser, run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -399,6 +400,159 @@ def test_a_lost_final_answer_recovers_the_media_without_reupload(service, tmp_pa
         "bytes 8-9/10",
         "bytes */10",
     ]
+
+
+class Parts:
+    """Keep the parts of two upload URLs, and fail as the test says."""
+
+    def __init__(self, size):
+        self.size = size
+        self.content = b""
+        self.tickets = 0
+        self.probes = 0
+        self.open = False
+        self.down = False
+        self.stored = False
+        self.lookups = 0
+        self.refused = ""
+
+    def __call__(self, request):
+        path = request.url.path.removeprefix("/api/v1")
+        if self.down:
+            raise httpx.ConnectError("no route")
+        match request.method, path:
+            case "GET", "/access":
+                return httpx.Response(200, json=ACCESS)
+            case "GET", "/media/m1":
+                self.lookups += 1
+                if not self.stored:
+                    return httpx.Response(404)
+                return self.media()
+            case "POST", "/media/uploads":
+                self.tickets += 1
+                self.content = b""
+                self.open = True
+                return httpx.Response(
+                    201,
+                    json={
+                        "upload_url": f"{ORIGIN}/api/v1/media/uploads/s{self.tickets}",
+                        "media_id": "m1",
+                        "expires_at": "2030-01-01T00:00:00Z",
+                        "max_bytes": self.size,
+                        "part_bytes": 8 << 20,
+                    },
+                )
+        if not self.open or path != f"/media/uploads/s{self.tickets}":
+            return httpx.Response(404, json={"detail": "Used or expired."})
+        if path == self.refused:
+            return httpx.Response(409, json={"detail": "Send the bytes from 0."})
+        if request.headers["content-range"].startswith("bytes */"):
+            self.probes += 1
+        else:
+            self.content += request.read()
+        if len(self.content) == self.size:
+            self.open, self.stored = False, True
+            return self.media()
+        # The connection is lost after the second part.
+        self.down = len(self.content) == 16 << 20 and self.probes == 0
+        return httpx.Response(202, json={"received": len(self.content)})
+
+    def media(self):
+        return httpx.Response(200, json=media("clip.mp4"))
+
+
+@pytest.fixture
+def parts(tmp_path, monkeypatch):
+    """A file of three parts, and a server that is lost after the second."""
+    file = tmp_path / "clip.mp4"
+    file.write_bytes(os.urandom(20 << 20))
+    server = Parts(file.stat().st_size)
+    monkeypatch.setattr(
+        PopsterClient,
+        "from_env",
+        lambda: PopsterClient(
+            ORIGIN,
+            "fictional",
+            transport=httpx.MockTransport(server),
+            sleep=lambda _: None,
+        ),
+    )
+    return file, server
+
+
+def records():
+    return list((auth.config_dir() / "uploads").glob("*"))
+
+
+def test_the_same_command_continues_an_upload(parts, capsys):
+    file, server = parts
+    assert run(["media", "upload", str(file)]) == 1
+    told = capsys.readouterr().err
+    assert "%: ConnectError: no route. Trying again for up to 300 s." in told
+    assert "Upload the same file again within an hour to continue." in told
+    assert "/uploads/s1" not in told
+    (record,) = records()
+    assert record.stat().st_mode & 0o777 == 0o600
+    server.down = False
+    assert run(["media", "upload", str(file)]) == 0
+    assert output(capsys)["id"] == "m1"
+    assert server.content == file.read_bytes()
+    assert (server.tickets, server.probes) == (1, 1)
+    assert records() == []
+
+
+@pytest.mark.parametrize("change", ["file", "expired", "refused", "old"])
+def test_an_upload_that_cannot_continue_starts_again(parts, capsys, change):
+    file, server = parts
+    assert run(["media", "upload", str(file)]) == 1
+    server.down = False
+    server.probes = 1
+    if change == "file":
+        # Also a change that keeps the size and the time of the file.
+        before = file.stat()
+        file.write_bytes(os.urandom(20 << 20))
+        os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    elif change == "expired":
+        server.open = False
+    elif change == "refused":
+        server.refused = "/media/uploads/s1"
+    else:
+        (record,) = records()
+        os.utime(record, (0, 0))
+    capsys.readouterr()
+    assert run(["media", "upload", str(file)]) == 0
+    assert server.tickets == 2
+    assert server.content == file.read_bytes()
+
+
+def test_a_library_call_keeps_no_record(parts):
+    file, _ = parts
+    with PopsterClient.from_env() as client, pytest.raises(PopsterError):
+        client.upload_media(file)
+    assert records() == []
+
+
+def test_the_answer_to_the_last_part_can_be_late(parts):
+    """Wait for the server to store the file, and do not send it again."""
+    file, server = parts
+    server.probes = 1
+    lost = []
+
+    def handle(request):
+        late = server.lookups == 8
+        answer = server(request)
+        if request.method == "PUT" and server.stored and not lost:
+            lost.append(request)
+            raise httpx.ReadError("reset")
+        if request.method == "GET" and not late:
+            return httpx.Response(404)
+        return answer
+
+    with PopsterClient(
+        ORIGIN, "fictional", transport=httpx.MockTransport(handle), sleep=lambda _: None
+    ) as client:
+        assert client.upload_media(file).id == "m1"
+    assert server.tickets == 1
 
 
 def test_check_reports_the_upload_but_saves_no_post(service, tmp_path, capsys):

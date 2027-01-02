@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from popster_sdk.product import PRODUCT
 from popster_sdk.transfer import UploadClient
 from popster_sdk.transport import ApiError
 from popster_sdk.transport import answer as _answer
@@ -60,6 +61,8 @@ def _line(problem: Problem) -> str:
 
 class BaseClient(UploadClient):
     """One HTTP connection pool to Popster.ai with the access of one workspace."""
+
+    product_name = PRODUCT.name
 
     def _error(
         self,
