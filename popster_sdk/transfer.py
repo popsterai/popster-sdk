@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .transport import RETRY_STATUS, ApiError, Transport, error_detail, json_object
@@ -11,6 +12,7 @@ from .transport import RETRY_STATUS, ApiError, Transport, error_detail, json_obj
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
+    from typing import BinaryIO
 
     import httpx
 
@@ -42,6 +44,29 @@ def _counter(
     return on_sent
 
 
+@dataclass(frozen=True)
+class _FilePart:
+    """Read the same range on each iteration, including a retry after a 401."""
+
+    handle: BinaryIO
+    offset: int
+    length: int
+    on_sent: Callable[[int], None] | None
+
+    def __iter__(self) -> Iterator[bytes]:
+        self.handle.seek(self.offset)
+        sent = 0
+        while sent < self.length:
+            block = self.handle.read(min(_SEND_BLOCK, self.length - sent))
+            if not block:
+                msg = "The file was truncated during upload."
+                raise OSError(msg)
+            yield block
+            sent += len(block)
+            if self.on_sent is not None:
+                self.on_sent(sent)
+
+
 class UploadClient(Transport):
     """A client that sends files to an upload session of the API.
 
@@ -52,26 +77,20 @@ class UploadClient(Transport):
     def _put_part(
         self,
         upload_path: str,
-        content: bytes,
+        content: bytes | _FilePart,
+        length: int,
         span: str,
-        on_sent: Callable[[int], None] | None = None,
     ) -> httpx.Response | None:
         """Send one part. Return None after a failure that a retry can fix."""
-
-        def blocks(report: Callable[[int], None]) -> Iterator[bytes]:
-            for start in range(0, len(content), _SEND_BLOCK):
-                block = content[start : start + _SEND_BLOCK]
-                yield block
-                report(start + len(block))
-
         try:
             return self._send(
                 "PUT",
                 upload_path,
                 retry=False,
-                content=blocks(on_sent) if on_sent else content,
+                content=content,
+                replayable=True,
                 headers={
-                    "Content-Length": str(len(content)),
+                    "Content-Length": str(length),
                     "Content-Range": f"bytes {span}",
                     "Content-Type": "application/octet-stream",
                 },
@@ -103,13 +122,17 @@ class UploadClient(Transport):
 
         with path.open("rb") as handle:
             while True:
-                handle.seek(offset)
-                chunk = handle.read(part_bytes)
+                length = min(part_bytes, max(0, size - offset))
                 reply = self._put_part(
                     upload_path,
-                    chunk,
-                    f"{offset}-{offset + len(chunk) - 1}/{size}",
-                    _counter(on_progress, offset, size),
+                    _FilePart(
+                        handle,
+                        offset,
+                        length,
+                        _counter(on_progress, offset, size),
+                    ),
+                    length,
+                    f"{offset}-{offset + length - 1}/{size}",
                 )
                 if reply is None or reply.status_code == _CONFLICT:
                     if failures >= self.retries:
@@ -118,8 +141,8 @@ class UploadClient(Transport):
                         )
                         raise self._error("PUT", upload_path, 0, detail)
                     failures += 1
-                    self._sleep(self.backoff_s * 2**failures)
-                    reply = self._put_part(upload_path, b"", f"*/{size}")
+                    self._sleep(self._backoff(failures))
+                    reply = self._put_part(upload_path, b"", 0, f"*/{size}")
                     if reply is None or reply.status_code == _CONFLICT:
                         continue
                 else:

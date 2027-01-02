@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
+import random
 import time
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
@@ -20,7 +22,7 @@ from .auth import LoginError, api_origin, stored_login
 from .product import PRODUCT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
 RETRY_STATUS = frozenset({429, 502, 503, 504})
@@ -102,9 +104,20 @@ def json_object(data: object) -> dict[str, Any]:
     return cast("dict[str, Any]", data)
 
 
+@functools.lru_cache(maxsize=256)
+def _adapter(kind: Any) -> TypeAdapter[Any]:
+    """Return a cached Pydantic type adapter for KIND."""
+    return TypeAdapter[Any](kind)
+
+
 def answer(kind: Any, data: object) -> Any:
     """Return DATA as KIND, for example `list[SomeModel]`."""
-    return TypeAdapter[Any](kind).validate_python(data)
+    try:
+        adapter = _adapter(kind)
+    except TypeError:
+        # Annotated metadata may be unhashable.
+        adapter = TypeAdapter[Any](kind)
+    return adapter.validate_python(data)
 
 
 def as_json(value: object) -> Any:
@@ -216,7 +229,8 @@ class Transport(ABC):
         retry: bool,
         params: Mapping[str, Any] | httpx.QueryParams | None = None,
         json_body: Any = None,
-        content: bytes | Iterator[bytes] | None = None,
+        content: bytes | Iterable[bytes] | None = None,
+        replayable: bool = False,
         headers: Mapping[str, str] | None = None,
         ok_status: frozenset[int] = frozenset(),
         timeout_s: float | None = None,
@@ -230,6 +244,7 @@ class Transport(ABC):
                 params=params,
                 json=json_body,
                 content=content,
+                extensions={"opendle.replayable": replayable},
                 headers=headers,
                 timeout=(
                     httpx.USE_CLIENT_DEFAULT
@@ -239,6 +254,11 @@ class Transport(ABC):
             )
 
         return self._attempts(method, path, send, retry=retry, ok_status=ok_status)
+
+    def _backoff(self, attempt: int) -> float:
+        """Return a jittered exponential pause for ATTEMPT."""
+        base: float = self.backoff_s * (1 << attempt)
+        return base * random.uniform(0.5, 1.0)
 
     def _attempts(
         self,
@@ -256,7 +276,7 @@ class Transport(ABC):
         attempt = 0
         while True:
             last = not retry or attempt >= self.retries
-            pause = self.backoff_s * 2**attempt
+            pause = self._backoff(attempt)
             try:
                 response = send()
             except httpx.TransportError as exc:

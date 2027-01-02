@@ -152,16 +152,40 @@ class StoredLogin(httpx.Auth):
     def __init__(self, origin: str) -> None:
         """Use the sign-in of one origin."""
         self.origin = origin
+        self._cached: tuple[tuple[Path, int, int, int] | None, str, float] | None = None
+
+    @staticmethod
+    def _file_stamp(path: Path) -> tuple[Path, int, int, int] | None:
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return (path, stat.st_ino, stat.st_mtime_ns, stat.st_size)
 
     def token(self, *, refused: str | None = None) -> str:
         """Return a current token. A refused token is renewed."""
-        record = read_json(_logins()).get(self.origin)
+        path = _logins()
+        stamp = self._file_stamp(path)
+        if (
+            refused is None
+            and stamp is not None
+            and self._cached is not None
+            and self._cached[0] == stamp
+            and self._cached[2] - time.time() > _RENEW_BEFORE_S
+        ):
+            return self._cached[1]
+        if refused is not None:
+            self._cached = None
+        record = read_json(path).get(self.origin)
         if record and self._current(record, refused):
-            return str(record["access_token"])
+            token = str(record["access_token"])
+            self._cached = (stamp, token, float(record["expires_at"]))
+            return token
         with locked("login"):
             # Another process can have renewed the token in the meantime.
-            record = read_json(_logins()).get(self.origin)
+            record = read_json(path).get(self.origin)
             if not record:
+                self._cached = None
                 raise LoginError(_SIGN_IN)
             if not self._current(record, refused):
                 tokens = _oauth(
@@ -175,7 +199,13 @@ class StoredLogin(httpx.Auth):
                 )
                 record = _record(record["client_id"], tokens)
                 _save(self.origin, record)
-        return str(record["access_token"])
+            token = str(record["access_token"])
+            self._cached = (
+                self._file_stamp(path),
+                token,
+                float(record["expires_at"]),
+            )
+        return token
 
     @staticmethod
     def _current(record: dict[str, Any], refused: str | None) -> bool:
@@ -189,9 +219,11 @@ class StoredLogin(httpx.Auth):
         token = self.token()
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
-        # A file stream is used up and cannot be sent again.
-        if response.status_code == _UNAUTHORIZED and isinstance(
-            request.stream, httpx.ByteStream
+        # A seekable SDK part can replay its exact range. Other streams
+        # may already be exhausted, so never resend them implicitly.
+        if response.status_code == _UNAUTHORIZED and (
+            isinstance(request.stream, httpx.ByteStream)
+            or request.extensions.get("opendle.replayable")
         ):
             token = self.token(refused=token)
             request.headers["Authorization"] = f"Bearer {token}"
