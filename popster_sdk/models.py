@@ -12,7 +12,10 @@ class _Model(BaseModel):
     """A response body, or a request body that allows more fields."""
 
     model_config = ConfigDict(
-        extra="allow", validate_by_name=True, validate_by_alias=True
+        extra="allow",
+        validate_by_name=True,
+        validate_by_alias=True,
+        defer_build=True,
     )
 
 
@@ -20,7 +23,10 @@ class _Request(BaseModel):
     """A request body. Unknown fields are an error."""
 
     model_config = ConfigDict(
-        extra="forbid", validate_by_name=True, validate_by_alias=True
+        extra="forbid",
+        validate_by_name=True,
+        validate_by_alias=True,
+        defer_build=True,
     )
 
 

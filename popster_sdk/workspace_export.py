@@ -20,12 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
-from .auth import read_json
 from .product import PRODUCT
-from .transfer import sha256_file
-from .transport import ApiError, as_json
 
 if TYPE_CHECKING:
     import argparse
@@ -166,6 +161,8 @@ def _write_text(path: Path, text: str) -> None:
 
 def _json_value(value: object) -> Any:
     """Return a response model as data, and another unknown value as text."""
+    from .transport import as_json
+
     data = as_json(value)
     return str(value) if data is value else data
 
@@ -209,6 +206,8 @@ def _unique(media: Sequence[ExportMediaItem]) -> list[ExportMediaItem]:
 def _check_folder(root: Path, workspace_id: str) -> None:
     """Refuse a folder that would lose files of the user or of another export."""
     if (root / _MANIFEST).exists():
+        from .auth import read_json
+
         manifest = read_json(root / _MANIFEST)
         known = (manifest.get("product"), manifest.get("workspace_id"))
         if known == (PRODUCT.name, workspace_id):
@@ -224,12 +223,18 @@ def _is_complete(target: Path, item: ExportMediaItem) -> bool:
     if not target.is_file():
         return False
     if item.sha256 is not None:
+        from .transfer import sha256_file
+
         return sha256_file(target) == item.sha256.lower()
     return item.size_bytes is not None and target.stat().st_size == item.size_bytes
 
 
 def _download(transport: Transport, target: Path, item: ExportMediaItem) -> _Result:
     """Download one file. A problem of one file does not stop the others."""
+    import httpx
+
+    from .transport import ApiError
+
     try:
         if _is_complete(target, item):
             return _Result("skipped", item.sha256, target.stat().st_size)

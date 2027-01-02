@@ -8,14 +8,10 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-import httpx
-
-from . import auth, feedback, reports, update
-from .install import find_folder, install, is_current, setup
+from . import feedback, reports
 from .product import PRODUCT
-from .transport import ApiError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -69,6 +65,8 @@ def parser() -> tuple[argparse.ArgumentParser, Any]:
 
 
 def _login(args: argparse.Namespace, client_type: type[Transport]) -> dict[str, Any]:
+    from . import auth
+
     if args.finish:
         origin = auth.finish(args.finish)
     else:
@@ -89,6 +87,10 @@ def _login(args: argparse.Namespace, client_type: type[Transport]) -> dict[str, 
 
 def doctor(client_type: type[Transport]) -> tuple[dict[str, Any], bool]:
     """Check the parts of the setup. Each problem has its command."""
+    from . import auth, update
+    from .install import find_folder, is_current
+    from .transport import ApiError
+
     todo: list[str] = []
     folder = find_folder(Path.cwd())
     if folder is None:
@@ -120,6 +122,9 @@ def doctor(client_type: type[Transport]) -> tuple[dict[str, Any], bool]:
 
 def _local(args: argparse.Namespace, client_type: type[Transport]) -> int | None:
     """Run a command that needs no access. Return None for the other commands."""
+    from . import auth, update
+    from .install import install, setup
+
     healthy = True
     match args.cmd:
         case "setup":
@@ -170,18 +175,32 @@ def _remote[C: Transport](
     return 0
 
 
+def _resolve_client[C: Transport](
+    client_type: type[C] | Callable[[], type[C]],
+) -> type[C]:
+    if isinstance(client_type, type):
+        return cast("type[C]", client_type)
+    return client_type()
+
+
 def run[C: Transport](
     root: argparse.ArgumentParser,
     argv: Sequence[str] | None,
-    client_type: type[C],
+    client_type: type[C] | Callable[[], type[C]],
     command: Callable[[argparse.Namespace, C], int],
 ) -> int:
     """Run one command and return its exit code. COMMAND runs those of the SDK."""
     args = root.parse_args(argv)
+
+    import httpx
+
+    from .transport import ApiError
+
+    resolved = _resolve_client(client_type)
     try:
-        code = _local(args, client_type)
+        code = _local(args, resolved)
         if code is None:
-            with client_type.from_env() as client:
+            with resolved.from_env() as client:
                 code = _remote(args, client, command)
     except (
         TypeError,
@@ -199,6 +218,9 @@ def run[C: Transport](
 def main(command: Callable[[], int]) -> None:
     """Run the command, then keep the installation up to date."""
     code = command()
+
+    from . import update
+
     sys.stdout.flush()
     if sys.argv[1:2] != ["update"]:
         update.after_command()

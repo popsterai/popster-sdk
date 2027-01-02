@@ -82,7 +82,7 @@ class Operations(BaseClient):
 
         `GET /api/v1/access`
         """
-        return AccessView.model_validate(self._call("GET", "/api/v1/access"))
+        return self._call_model(AccessView, "GET", "/api/v1/access")
 
     def change_action(
         self, action_id: str, body: CommentChange | Mapping[str, Any]
@@ -91,12 +91,11 @@ class Operations(BaseClient):
 
         `PATCH /api/v1/actions/{action_id}`
         """
-        return DeliveryDetail.model_validate(
-            self._call(
-                "PATCH",
-                f"/api/v1/actions/{_segment(action_id)}",
-                body=_body(CommentChange, body),
-            )
+        return self._call_model(
+            DeliveryDetail,
+            "PATCH",
+            f"/api/v1/actions/{_segment(action_id)}",
+            body=_body(CommentChange, body),
         )
 
     def cancel_action(self, action_id: str) -> DeliveryDetail:
@@ -104,8 +103,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/actions/{action_id}/cancel`
         """
-        return DeliveryDetail.model_validate(
-            self._call("POST", f"/api/v1/actions/{_segment(action_id)}/cancel")
+        return self._call_model(
+            DeliveryDetail, "POST", f"/api/v1/actions/{_segment(action_id)}/cancel"
         )
 
     def dismiss_action_error(self, action_id: str) -> DeliveryDetail:
@@ -113,8 +112,10 @@ class Operations(BaseClient):
 
         `POST /api/v1/actions/{action_id}/dismiss-error`
         """
-        return DeliveryDetail.model_validate(
-            self._call("POST", f"/api/v1/actions/{_segment(action_id)}/dismiss-error")
+        return self._call_model(
+            DeliveryDetail,
+            "POST",
+            f"/api/v1/actions/{_segment(action_id)}/dismiss-error",
         )
 
     def find_action_inbox_item(self, action_id: str) -> InboxTarget:
@@ -122,8 +123,8 @@ class Operations(BaseClient):
 
         `GET /api/v1/actions/{action_id}/inbox-item`
         """
-        return InboxTarget.model_validate(
-            self._call("GET", f"/api/v1/actions/{_segment(action_id)}/inbox-item")
+        return self._call_model(
+            InboxTarget, "GET", f"/api/v1/actions/{_segment(action_id)}/inbox-item"
         )
 
     def retry_action(self, action_id: str) -> DeliveryDetail:
@@ -131,8 +132,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/actions/{action_id}/retry`
         """
-        return DeliveryDetail.model_validate(
-            self._call("POST", f"/api/v1/actions/{_segment(action_id)}/retry")
+        return self._call_model(
+            DeliveryDetail, "POST", f"/api/v1/actions/{_segment(action_id)}/retry"
         )
 
     def list_channels(self) -> list[ChannelView]:
@@ -152,12 +153,11 @@ class Operations(BaseClient):
 
         `PATCH /api/v1/channels/{channel_id}`
         """
-        return ChannelView.model_validate(
-            self._call(
-                "PATCH",
-                f"/api/v1/channels/{_segment(channel_id)}",
-                body=_body(ChannelChange, body),
-            )
+        return self._call_model(
+            ChannelView,
+            "PATCH",
+            f"/api/v1/channels/{_segment(channel_id)}",
+            body=_body(ChannelChange, body),
         )
 
     def read_channel_options(self, channel_id: str) -> OptionDataView:
@@ -165,8 +165,8 @@ class Operations(BaseClient):
 
         `GET /api/v1/channels/{channel_id}/options`
         """
-        return OptionDataView.model_validate(
-            self._call("GET", f"/api/v1/channels/{_segment(channel_id)}/options")
+        return self._call_model(
+            OptionDataView, "GET", f"/api/v1/channels/{_segment(channel_id)}/options"
         )
 
     def read_credits(self) -> CreditBalance:
@@ -174,7 +174,7 @@ class Operations(BaseClient):
 
         `GET /api/v1/credits`
         """
-        return CreditBalance.model_validate(self._call("GET", "/api/v1/credits"))
+        return self._call_model(CreditBalance, "GET", "/api/v1/credits")
 
     def read_credit_costs(self) -> list[CreditCost]:
         """Read the credits of one call of each network operation, for example Bluesky publish. On X, the cost comes from the items that X bills: each request (post_create, post_create_link, message_create, like_create, like_delete, media_metadata) and each resource that a read returns (post_read, user_read, message_read), once a UTC day for each channel. 1000 credits are 1 euro.
@@ -191,8 +191,8 @@ class Operations(BaseClient):
 
         `GET /api/v1/deliveries/{delivery_id}`
         """
-        return DeliveryDetail.model_validate(
-            self._call("GET", f"/api/v1/deliveries/{_segment(delivery_id)}")
+        return self._call_model(
+            DeliveryDetail, "GET", f"/api/v1/deliveries/{_segment(delivery_id)}"
         )
 
     def change_delivery(
@@ -202,12 +202,11 @@ class Operations(BaseClient):
 
         `PATCH /api/v1/deliveries/{delivery_id}`
         """
-        return DeliveryDetail.model_validate(
-            self._call(
-                "PATCH",
-                f"/api/v1/deliveries/{_segment(delivery_id)}",
-                body=_body(DeliveryChange, body),
-            )
+        return self._call_model(
+            DeliveryDetail,
+            "PATCH",
+            f"/api/v1/deliveries/{_segment(delivery_id)}",
+            body=_body(DeliveryChange, body),
         )
 
     def add_comment(
@@ -217,12 +216,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/deliveries/{delivery_id}/comments`
         """
-        return DeliveryDetail.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/deliveries/{_segment(delivery_id)}/comments",
-                body=_body(CommentRequest, body),
-            )
+        return self._call_model(
+            DeliveryDetail,
+            "POST",
+            f"/api/v1/deliveries/{_segment(delivery_id)}/comments",
+            body=_body(CommentRequest, body),
         )
 
     def complete_manual_task(
@@ -232,11 +230,10 @@ class Operations(BaseClient):
 
         `POST /api/v1/deliveries/{delivery_id}/manual-tasks/{kind}/done`
         """
-        return DeliveryDetail.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/deliveries/{_segment(delivery_id)}/manual-tasks/{_segment(kind)}/done",
-            )
+        return self._call_model(
+            DeliveryDetail,
+            "POST",
+            f"/api/v1/deliveries/{_segment(delivery_id)}/manual-tasks/{_segment(kind)}/done",
         )
 
     def send_delivery_early(self, delivery_id: str) -> DeliveryDetail:
@@ -244,8 +241,10 @@ class Operations(BaseClient):
 
         `POST /api/v1/deliveries/{delivery_id}/send-early`
         """
-        return DeliveryDetail.model_validate(
-            self._call("POST", f"/api/v1/deliveries/{_segment(delivery_id)}/send-early")
+        return self._call_model(
+            DeliveryDetail,
+            "POST",
+            f"/api/v1/deliveries/{_segment(delivery_id)}/send-early",
         )
 
     def unpublish_delivery(self, delivery_id: str) -> DeliveryDetail:
@@ -253,8 +252,10 @@ class Operations(BaseClient):
 
         `POST /api/v1/deliveries/{delivery_id}/unpublish`
         """
-        return DeliveryDetail.model_validate(
-            self._call("POST", f"/api/v1/deliveries/{_segment(delivery_id)}/unpublish")
+        return self._call_model(
+            DeliveryDetail,
+            "POST",
+            f"/api/v1/deliveries/{_segment(delivery_id)}/unpublish",
         )
 
     def read_home(
@@ -264,8 +265,8 @@ class Operations(BaseClient):
 
         `GET /api/v1/home`
         """
-        return HomeView.model_validate(
-            self._call("GET", "/api/v1/home", params={"days": days, "channel": channel})
+        return self._call_model(
+            HomeView, "GET", "/api/v1/home", params={"days": days, "channel": channel}
         )
 
     def list_inbox(
@@ -322,20 +323,19 @@ class Operations(BaseClient):
 
         `GET /api/v1/inbox/counts`
         """
-        return CountsView.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/inbox/counts",
-                params={
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "search": search,
-                    "kind": kind,
-                    "since": since,
-                    "until": until,
-                },
-            )
+        return self._call_model(
+            CountsView,
+            "GET",
+            "/api/v1/inbox/counts",
+            params={
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "search": search,
+                "kind": kind,
+                "since": since,
+                "until": until,
+            },
         )
 
     def list_inbox_groups(
@@ -357,24 +357,23 @@ class Operations(BaseClient):
 
         `GET /api/v1/inbox/groups`
         """
-        return InboxGroupPage.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/inbox/groups",
-                params={
-                    "state": state,
-                    "before_at": before_at,
-                    "before_id": before_id,
-                    "limit": limit,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "search": search,
-                    "kind": kind,
-                    "since": since,
-                    "until": until,
-                },
-            )
+        return self._call_model(
+            InboxGroupPage,
+            "GET",
+            "/api/v1/inbox/groups",
+            params={
+                "state": state,
+                "before_at": before_at,
+                "before_id": before_id,
+                "limit": limit,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "search": search,
+                "kind": kind,
+                "since": since,
+                "until": until,
+            },
         )
 
     def list_inbox_group_items(
@@ -397,25 +396,24 @@ class Operations(BaseClient):
 
         `GET /api/v1/inbox/groups/items`
         """
-        return InboxGroupItems.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/inbox/groups/items",
-                params={
-                    "group": group,
-                    "state": state,
-                    "before_at": before_at,
-                    "before_id": before_id,
-                    "limit": limit,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "search": search,
-                    "kind": kind,
-                    "since": since,
-                    "until": until,
-                },
-            )
+        return self._call_model(
+            InboxGroupItems,
+            "GET",
+            "/api/v1/inbox/groups/items",
+            params={
+                "group": group,
+                "state": state,
+                "before_at": before_at,
+                "before_id": before_id,
+                "limit": limit,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "search": search,
+                "kind": kind,
+                "since": since,
+                "until": until,
+            },
         )
 
     def read_reply_prompt(self) -> ReplyPromptView:
@@ -423,9 +421,7 @@ class Operations(BaseClient):
 
         `GET /api/v1/inbox/reply-prompt`
         """
-        return ReplyPromptView.model_validate(
-            self._call("GET", "/api/v1/inbox/reply-prompt")
-        )
+        return self._call_model(ReplyPromptView, "GET", "/api/v1/inbox/reply-prompt")
 
     def change_reply_prompt(
         self, body: ReplyPromptBody | Mapping[str, Any]
@@ -434,10 +430,11 @@ class Operations(BaseClient):
 
         `PUT /api/v1/inbox/reply-prompt`
         """
-        return ReplyPromptView.model_validate(
-            self._call(
-                "PUT", "/api/v1/inbox/reply-prompt", body=_body(ReplyPromptBody, body)
-            )
+        return self._call_model(
+            ReplyPromptView,
+            "PUT",
+            "/api/v1/inbox/reply-prompt",
+            body=_body(ReplyPromptBody, body),
         )
 
     def reset_reply_prompt(self) -> ReplyPromptView:
@@ -445,9 +442,7 @@ class Operations(BaseClient):
 
         `DELETE /api/v1/inbox/reply-prompt`
         """
-        return ReplyPromptView.model_validate(
-            self._call("DELETE", "/api/v1/inbox/reply-prompt")
-        )
+        return self._call_model(ReplyPromptView, "DELETE", "/api/v1/inbox/reply-prompt")
 
     def list_saved_replies(self) -> list[SavedReplyView]:
         """Read the reusable replies of the token workspace.
@@ -466,10 +461,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/inbox/saved-replies`
         """
-        return SavedReplyView.model_validate(
-            self._call(
-                "POST", "/api/v1/inbox/saved-replies", body=_body(SavedReplyBody, body)
-            )
+        return self._call_model(
+            SavedReplyView,
+            "POST",
+            "/api/v1/inbox/saved-replies",
+            body=_body(SavedReplyBody, body),
         )
 
     def change_saved_reply(
@@ -479,12 +475,11 @@ class Operations(BaseClient):
 
         `PUT /api/v1/inbox/saved-replies/{reply_id}`
         """
-        return SavedReplyView.model_validate(
-            self._call(
-                "PUT",
-                f"/api/v1/inbox/saved-replies/{_segment(reply_id)}",
-                body=_body(SavedReplyBody, body),
-            )
+        return self._call_model(
+            SavedReplyView,
+            "PUT",
+            f"/api/v1/inbox/saved-replies/{_segment(reply_id)}",
+            body=_body(SavedReplyBody, body),
         )
 
     def delete_saved_reply(self, reply_id: str) -> None:
@@ -499,17 +494,15 @@ class Operations(BaseClient):
 
         `GET /api/v1/inbox/{item_id}`
         """
-        return ThreadView.model_validate(
-            self._call("GET", f"/api/v1/inbox/{_segment(item_id)}")
-        )
+        return self._call_model(ThreadView, "GET", f"/api/v1/inbox/{_segment(item_id)}")
 
     def ignore_item(self, item_id: str) -> ThreadView:
         """Move an incoming inbox item to Ignored.
 
         `POST /api/v1/inbox/{item_id}/ignore`
         """
-        return ThreadView.model_validate(
-            self._call("POST", f"/api/v1/inbox/{_segment(item_id)}/ignore")
+        return self._call_model(
+            ThreadView, "POST", f"/api/v1/inbox/{_segment(item_id)}/ignore"
         )
 
     def like_comment(self, item_id: str) -> ThreadView:
@@ -517,8 +510,8 @@ class Operations(BaseClient):
 
         `PUT /api/v1/inbox/{item_id}/like`
         """
-        return ThreadView.model_validate(
-            self._call("PUT", f"/api/v1/inbox/{_segment(item_id)}/like")
+        return self._call_model(
+            ThreadView, "PUT", f"/api/v1/inbox/{_segment(item_id)}/like"
         )
 
     def unlike_comment(self, item_id: str) -> ThreadView:
@@ -526,8 +519,8 @@ class Operations(BaseClient):
 
         `DELETE /api/v1/inbox/{item_id}/like`
         """
-        return ThreadView.model_validate(
-            self._call("DELETE", f"/api/v1/inbox/{_segment(item_id)}/like")
+        return self._call_model(
+            ThreadView, "DELETE", f"/api/v1/inbox/{_segment(item_id)}/like"
         )
 
     def moderate_comment(
@@ -537,12 +530,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/inbox/{item_id}/moderate`
         """
-        return ThreadView.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/inbox/{_segment(item_id)}/moderate",
-                body=_body(ModerationRequest, body),
-            )
+        return self._call_model(
+            ThreadView,
+            "POST",
+            f"/api/v1/inbox/{_segment(item_id)}/moderate",
+            body=_body(ModerationRequest, body),
         )
 
     def reply(self, item_id: str, body: ReplyRequest | Mapping[str, Any]) -> ThreadView:
@@ -550,12 +542,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/inbox/{item_id}/reply`
         """
-        return ThreadView.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/inbox/{_segment(item_id)}/reply",
-                body=_body(ReplyRequest, body),
-            )
+        return self._call_model(
+            ThreadView,
+            "POST",
+            f"/api/v1/inbox/{_segment(item_id)}/reply",
+            body=_body(ReplyRequest, body),
         )
 
     def restore_item(self, item_id: str) -> ThreadView:
@@ -563,8 +554,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/inbox/{item_id}/restore`
         """
-        return ThreadView.model_validate(
-            self._call("POST", f"/api/v1/inbox/{_segment(item_id)}/restore")
+        return self._call_model(
+            ThreadView, "POST", f"/api/v1/inbox/{_segment(item_id)}/restore"
         )
 
     def generate_reply_suggestions(self, item_id: str) -> SuggestionsView:
@@ -572,8 +563,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/inbox/{item_id}/suggestions`
         """
-        return SuggestionsView.model_validate(
-            self._call("POST", f"/api/v1/inbox/{_segment(item_id)}/suggestions")
+        return self._call_model(
+            SuggestionsView, "POST", f"/api/v1/inbox/{_segment(item_id)}/suggestions"
         )
 
     def save_reply_suggestions(
@@ -583,12 +574,11 @@ class Operations(BaseClient):
 
         `PUT /api/v1/inbox/{item_id}/suggestions`
         """
-        return ThreadView.model_validate(
-            self._call(
-                "PUT",
-                f"/api/v1/inbox/{_segment(item_id)}/suggestions",
-                body=_body(SuggestionsRequest, body),
-            )
+        return self._call_model(
+            ThreadView,
+            "PUT",
+            f"/api/v1/inbox/{_segment(item_id)}/suggestions",
+            body=_body(SuggestionsRequest, body),
         )
 
     def translate_item(self, item_id: str) -> TranslationView:
@@ -596,8 +586,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/inbox/{item_id}/translation`
         """
-        return TranslationView.model_validate(
-            self._call("POST", f"/api/v1/inbox/{_segment(item_id)}/translation")
+        return self._call_model(
+            TranslationView, "POST", f"/api/v1/inbox/{_segment(item_id)}/translation"
         )
 
     def search_media(
@@ -614,19 +604,18 @@ class Operations(BaseClient):
 
         `GET /api/v1/media`
         """
-        return MediaListView.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/media",
-                params={
-                    "q": q,
-                    "type": type,
-                    "available": available,
-                    "library": library,
-                    "before": before,
-                    "limit": limit,
-                },
-            )
+        return self._call_model(
+            MediaListView,
+            "GET",
+            "/api/v1/media",
+            params={
+                "q": q,
+                "type": type,
+                "available": available,
+                "library": library,
+                "before": before,
+                "limit": limit,
+            },
         )
 
     def import_media(self, body: ImportRequest | Mapping[str, Any]) -> MediaView:
@@ -634,8 +623,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/media/imports`
         """
-        return MediaView.model_validate(
-            self._call("POST", "/api/v1/media/imports", body=_body(ImportRequest, body))
+        return self._call_model(
+            MediaView, "POST", "/api/v1/media/imports", body=_body(ImportRequest, body)
         )
 
     def read_media_storage(self) -> StorageView:
@@ -643,7 +632,7 @@ class Operations(BaseClient):
 
         `GET /api/v1/media/storage`
         """
-        return StorageView.model_validate(self._call("GET", "/api/v1/media/storage"))
+        return self._call_model(StorageView, "GET", "/api/v1/media/storage")
 
     def list_storage_files(
         self, *, after: str | None = None, limit: int | None = None
@@ -652,12 +641,11 @@ class Operations(BaseClient):
 
         `GET /api/v1/media/storage/files`
         """
-        return StorageFileList.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/media/storage/files",
-                params={"after": after, "limit": limit},
-            )
+        return self._call_model(
+            StorageFileList,
+            "GET",
+            "/api/v1/media/storage/files",
+            params={"after": after, "limit": limit},
         )
 
     def create_media_upload(
@@ -667,8 +655,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/media/uploads`
         """
-        return UploadTicket.model_validate(
-            self._call("POST", "/api/v1/media/uploads", body=_body(UploadRequest, body))
+        return self._call_model(
+            UploadTicket,
+            "POST",
+            "/api/v1/media/uploads",
+            body=_body(UploadRequest, body),
         )
 
     def read_media(self, media_id: str) -> MediaView:
@@ -676,9 +667,7 @@ class Operations(BaseClient):
 
         `GET /api/v1/media/{media_id}`
         """
-        return MediaView.model_validate(
-            self._call("GET", f"/api/v1/media/{_segment(media_id)}")
-        )
+        return self._call_model(MediaView, "GET", f"/api/v1/media/{_segment(media_id)}")
 
     def read_analytics(
         self,
@@ -694,19 +683,18 @@ class Operations(BaseClient):
 
         `GET /api/v1/metrics`
         """
-        return MetricsView.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/metrics",
-                params={
-                    "from": from_,
-                    "to": to,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "timezone": timezone,
-                },
-            )
+        return self._call_model(
+            MetricsView,
+            "GET",
+            "/api/v1/metrics",
+            params={
+                "from": from_,
+                "to": to,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "timezone": timezone,
+            },
         )
 
     def read_weekly_report(
@@ -722,18 +710,17 @@ class Operations(BaseClient):
 
         `GET /api/v1/metrics/weekly`
         """
-        return WeeklyReport.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/metrics/weekly",
-                params={
-                    "to": to,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "timezone": timezone,
-                },
-            )
+        return self._call_model(
+            WeeklyReport,
+            "GET",
+            "/api/v1/metrics/weekly",
+            params={
+                "to": to,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "timezone": timezone,
+            },
         )
 
     def read_metric_detail(
@@ -763,19 +750,18 @@ class Operations(BaseClient):
 
         `GET /api/v1/metrics/{metric}`
         """
-        return MetricDetailView.model_validate(
-            self._call(
-                "GET",
-                f"/api/v1/metrics/{_segment(metric)}",
-                params={
-                    "from": from_,
-                    "to": to,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "timezone": timezone,
-                },
-            )
+        return self._call_model(
+            MetricDetailView,
+            "GET",
+            f"/api/v1/metrics/{_segment(metric)}",
+            params={
+                "from": from_,
+                "to": to,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "timezone": timezone,
+            },
         )
 
     def list_networks(self) -> list[NetworkView]:
@@ -823,28 +809,27 @@ class Operations(BaseClient):
 
         `GET /api/v1/publications`
         """
-        return PublicationPage.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/publications",
-                params={
-                    "stage": stage,
-                    "status": status,
-                    "client_ref": client_ref,
-                    "updated_since": updated_since,
-                    "order": order,
-                    "cursor": cursor,
-                    "limit": limit,
-                    "from": from_,
-                    "to": to,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "search": search,
-                    "author": author,
-                    "origin": origin,
-                },
-            )
+        return self._call_model(
+            PublicationPage,
+            "GET",
+            "/api/v1/publications",
+            params={
+                "stage": stage,
+                "status": status,
+                "client_ref": client_ref,
+                "updated_since": updated_since,
+                "order": order,
+                "cursor": cursor,
+                "limit": limit,
+                "from": from_,
+                "to": to,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "search": search,
+                "author": author,
+                "origin": origin,
+            },
         )
 
     def create_publication(
@@ -854,10 +839,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications`
         """
-        return PublicationCreated.model_validate(
-            self._call(
-                "POST", "/api/v1/publications", body=_body(PublicationCreate, body)
-            )
+        return self._call_model(
+            PublicationCreated,
+            "POST",
+            "/api/v1/publications",
+            body=_body(PublicationCreate, body),
         )
 
     def check_publication(
@@ -867,12 +853,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/check`
         """
-        return PublicationProblems.model_validate(
-            self._call(
-                "POST",
-                "/api/v1/publications/check",
-                body=_body(PublicationCreate, body),
-            )
+        return self._call_model(
+            PublicationProblems,
+            "POST",
+            "/api/v1/publications/check",
+            body=_body(PublicationCreate, body),
         )
 
     def count_publications(
@@ -891,21 +876,20 @@ class Operations(BaseClient):
 
         `GET /api/v1/publications/counts`
         """
-        return PublicationCounts.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/publications/counts",
-                params={
-                    "from": from_,
-                    "to": to,
-                    "channel": channel,
-                    "tag": tag,
-                    "match": match,
-                    "search": search,
-                    "author": author,
-                    "origin": origin,
-                },
-            )
+        return self._call_model(
+            PublicationCounts,
+            "GET",
+            "/api/v1/publications/counts",
+            params={
+                "from": from_,
+                "to": to,
+                "channel": channel,
+                "tag": tag,
+                "match": match,
+                "search": search,
+                "author": author,
+                "origin": origin,
+            },
         )
 
     def batch_reschedule(
@@ -930,8 +914,8 @@ class Operations(BaseClient):
 
         `GET /api/v1/publications/resolve/{item_id}`
         """
-        return ResolvedIds.model_validate(
-            self._call("GET", f"/api/v1/publications/resolve/{_segment(item_id)}")
+        return self._call_model(
+            ResolvedIds, "GET", f"/api/v1/publications/resolve/{_segment(item_id)}"
         )
 
     def read_publication(self, publication_id: str) -> Publication:
@@ -939,8 +923,8 @@ class Operations(BaseClient):
 
         `GET /api/v1/publications/{publication_id}`
         """
-        return Publication.model_validate(
-            self._call("GET", f"/api/v1/publications/{_segment(publication_id)}")
+        return self._call_model(
+            Publication, "GET", f"/api/v1/publications/{_segment(publication_id)}"
         )
 
     def replace_publication(
@@ -950,12 +934,11 @@ class Operations(BaseClient):
 
         `PUT /api/v1/publications/{publication_id}`
         """
-        return Publication.model_validate(
-            self._call(
-                "PUT",
-                f"/api/v1/publications/{_segment(publication_id)}",
-                body=_body(PublicationReplace, body),
-            )
+        return self._call_model(
+            Publication,
+            "PUT",
+            f"/api/v1/publications/{_segment(publication_id)}",
+            body=_body(PublicationReplace, body),
         )
 
     def change_publication(
@@ -965,12 +948,11 @@ class Operations(BaseClient):
 
         `PATCH /api/v1/publications/{publication_id}`
         """
-        return Publication.model_validate(
-            self._call(
-                "PATCH",
-                f"/api/v1/publications/{_segment(publication_id)}",
-                body=_body(PublicationChange, body),
-            )
+        return self._call_model(
+            Publication,
+            "PATCH",
+            f"/api/v1/publications/{_segment(publication_id)}",
+            body=_body(PublicationChange, body),
         )
 
     def delete_publication(self, publication_id: str) -> None:
@@ -987,12 +969,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/approve`
         """
-        return Publication.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/publications/{_segment(publication_id)}/approve",
-                body=_body(ApproveRequest, body),
-            )
+        return self._call_model(
+            Publication,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/approve",
+            body=_body(ApproveRequest, body),
         )
 
     def cancel_publication(
@@ -1002,12 +983,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/cancel`
         """
-        return Publication.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/publications/{_segment(publication_id)}/cancel",
-                body=_body(PublicationCancel, body),
-            )
+        return self._call_model(
+            Publication,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/cancel",
+            body=_body(PublicationCancel, body),
         )
 
     def move_publication_to_drafts(
@@ -1017,12 +997,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/move-to-drafts`
         """
-        return Publication.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/publications/{_segment(publication_id)}/move-to-drafts",
-                params={"revision": revision},
-            )
+        return self._call_model(
+            Publication,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/move-to-drafts",
+            params={"revision": revision},
         )
 
     def list_reminders(self, publication_id: str) -> ReminderView | None:
@@ -1045,12 +1024,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/reminders`
         """
-        return ReminderView.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/publications/{_segment(publication_id)}/reminders",
-                body=_body(ReminderRequest, body),
-            )
+        return self._call_model(
+            ReminderView,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/reminders",
+            body=_body(ReminderRequest, body),
         )
 
     def cancel_reminders(self, publication_id: str) -> ReminderView:
@@ -1058,11 +1036,10 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/reminders/cancel`
         """
-        return ReminderView.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/publications/{_segment(publication_id)}/reminders/cancel",
-            )
+        return self._call_model(
+            ReminderView,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/reminders/cancel",
         )
 
     def reschedule_publication(
@@ -1072,12 +1049,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/reschedule`
         """
-        return Publication.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/publications/{_segment(publication_id)}/reschedule",
-                body=_body(PublicationReschedule, body),
-            )
+        return self._call_model(
+            Publication,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/reschedule",
+            body=_body(PublicationReschedule, body),
         )
 
     def submit_publication(self, publication_id: str) -> Publication:
@@ -1085,10 +1061,10 @@ class Operations(BaseClient):
 
         `POST /api/v1/publications/{publication_id}/submit`
         """
-        return Publication.model_validate(
-            self._call(
-                "POST", f"/api/v1/publications/{_segment(publication_id)}/submit"
-            )
+        return self._call_model(
+            Publication,
+            "POST",
+            f"/api/v1/publications/{_segment(publication_id)}/submit",
         )
 
     def list_reports(
@@ -1104,18 +1080,17 @@ class Operations(BaseClient):
 
         `GET /api/v1/reports`
         """
-        return ReportListResponse.model_validate(
-            self._call(
-                "GET",
-                "/api/v1/reports",
-                params={
-                    "view": view,
-                    "q": q,
-                    "report_id": report_id,
-                    "issue_id": issue_id,
-                    "offset": offset,
-                },
-            )
+        return self._call_model(
+            ReportListResponse,
+            "GET",
+            "/api/v1/reports",
+            params={
+                "view": view,
+                "q": q,
+                "report_id": report_id,
+                "issue_id": issue_id,
+                "offset": offset,
+            },
         )
 
     def submit_report(
@@ -1125,8 +1100,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/reports`
         """
-        return ProductReport.model_validate(
-            self._call("POST", "/api/v1/reports", body=_body(SubmitReportRequest, body))
+        return self._call_model(
+            ProductReport,
+            "POST",
+            "/api/v1/reports",
+            body=_body(SubmitReportRequest, body),
         )
 
     def list_tags(self) -> TagsView:
@@ -1134,17 +1112,18 @@ class Operations(BaseClient):
 
         `GET /api/v1/tags`
         """
-        return TagsView.model_validate(self._call("GET", "/api/v1/tags"))
+        return self._call_model(TagsView, "GET", "/api/v1/tags")
 
     def change_tag(self, tag_id: str, body: TagChange | Mapping[str, Any]) -> TagsView:
         """Rename an internal tag or change its color. Needs the admin role.
 
         `PATCH /api/v1/tags/{tag_id}`
         """
-        return TagsView.model_validate(
-            self._call(
-                "PATCH", f"/api/v1/tags/{_segment(tag_id)}", body=_body(TagChange, body)
-            )
+        return self._call_model(
+            TagsView,
+            "PATCH",
+            f"/api/v1/tags/{_segment(tag_id)}",
+            body=_body(TagChange, body),
         )
 
     def delete_tag(self, tag_id: str) -> TagsView:
@@ -1152,9 +1131,7 @@ class Operations(BaseClient):
 
         `DELETE /api/v1/tags/{tag_id}`
         """
-        return TagsView.model_validate(
-            self._call("DELETE", f"/api/v1/tags/{_segment(tag_id)}")
-        )
+        return self._call_model(TagsView, "DELETE", f"/api/v1/tags/{_segment(tag_id)}")
 
     def list_templates(self) -> list[TemplateView]:
         """Read reusable workspace content templates.
@@ -1173,8 +1150,8 @@ class Operations(BaseClient):
 
         `POST /api/v1/templates`
         """
-        return TemplateView.model_validate(
-            self._call("POST", "/api/v1/templates", body=_body(TemplateContent, body))
+        return self._call_model(
+            TemplateView, "POST", "/api/v1/templates", body=_body(TemplateContent, body)
         )
 
     def change_template(
@@ -1184,12 +1161,11 @@ class Operations(BaseClient):
 
         `PUT /api/v1/templates/{template_id}`
         """
-        return TemplateView.model_validate(
-            self._call(
-                "PUT",
-                f"/api/v1/templates/{_segment(template_id)}",
-                body=_body(TemplateContent, body),
-            )
+        return self._call_model(
+            TemplateView,
+            "PUT",
+            f"/api/v1/templates/{_segment(template_id)}",
+            body=_body(TemplateContent, body),
         )
 
     def delete_template(self, template_id: str) -> None:
@@ -1206,12 +1182,11 @@ class Operations(BaseClient):
 
         `POST /api/v1/templates/{template_id}/publications`
         """
-        return PublicationCreated.model_validate(
-            self._call(
-                "POST",
-                f"/api/v1/templates/{_segment(template_id)}/publications",
-                body=_body(PublicationCreate, body),
-            )
+        return self._call_model(
+            PublicationCreated,
+            "POST",
+            f"/api/v1/templates/{_segment(template_id)}/publications",
+            body=_body(PublicationCreate, body),
         )
 
     def export_workspace(self) -> WorkspaceExport:
@@ -1222,6 +1197,4 @@ class Operations(BaseClient):
 
         `GET /api/v1/workspace/export`
         """
-        return WorkspaceExport.model_validate(
-            self._call("GET", "/api/v1/workspace/export")
-        )
+        return self._call_model(WorkspaceExport, "GET", "/api/v1/workspace/export")

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import time
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
@@ -16,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Self, cast
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, TypeAdapter
 
 from .auth import LoginError, api_origin, stored_login
 from .product import PRODUCT
@@ -25,10 +25,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
+    from pydantic import BaseModel, TypeAdapter
+
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 _RETRY_METHODS = frozenset({"GET", "HEAD", "PUT", "DELETE"})
 _API = "/api/v1/"
-_BLOCK = 1 << 20
+_PARTIAL_CONTENT = 206
+_RANGE_NOT_SATISFIABLE = 416
 # A server that asks for a longer pause gets the next attempt after this time.
 _LONGEST_PAUSE_S = 60.0
 
@@ -107,6 +110,8 @@ def json_object(data: object) -> dict[str, Any]:
 @functools.lru_cache(maxsize=256)
 def _adapter(kind: Any) -> TypeAdapter[Any]:
     """Return a cached Pydantic type adapter for KIND."""
+    from pydantic import TypeAdapter
+
     return TypeAdapter[Any](kind)
 
 
@@ -116,17 +121,42 @@ def answer(kind: Any, data: object) -> Any:
         adapter = _adapter(kind)
     except TypeError:
         # Annotated metadata may be unhashable.
+        from pydantic import TypeAdapter
+
         adapter = TypeAdapter[Any](kind)
     return adapter.validate_python(data)
 
 
 def as_json(value: object) -> Any:
     """Return response models as JSON-ready data with the field names of the API."""
+    from pydantic import BaseModel
+
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json", by_alias=True)
     if isinstance(value, list):
         return [as_json(item) for item in cast("list[object]", value)]
     return value
+
+
+def _download_headers(size: int, etag: str) -> dict[str, str]:
+    """Ask for unencoded bytes and resume against the original ETag."""
+    headers = {"Accept": "*/*", "Accept-Encoding": "identity"}
+    if size:
+        headers["Range"] = f"bytes={size}-"
+        if etag.startswith('"'):
+            headers["If-Range"] = etag
+    return headers
+
+
+def _range_total(response: httpx.Response, start: int) -> int | None:
+    """Accept only a requested suffix that reaches the end of the file."""
+    match = re.fullmatch(
+        rf"bytes {start}-([0-9]+)/([0-9]+)",
+        response.headers.get("Content-Range", ""),
+    )
+    if not start or not match or int(match[1]) + 1 != int(match[2]):
+        return None
+    return int(match[2])
 
 
 class Transport(ABC):
@@ -256,9 +286,9 @@ class Transport(ABC):
         return self._attempts(method, path, send, retry=retry, ok_status=ok_status)
 
     def _backoff(self, attempt: int) -> float:
-        """Return a jittered exponential pause for ATTEMPT."""
-        base: float = self.backoff_s * (1 << attempt)
-        return base * random.uniform(0.5, 1.0)
+        """Spread concurrent retries over the second half of each interval."""
+        ceiling = min(self.backoff_s * 2**attempt, _LONGEST_PAUSE_S)
+        return random.uniform(ceiling / 2, ceiling)
 
     def _attempts(
         self,
@@ -309,8 +339,9 @@ class Transport(ABC):
         """Download the file of an API path to TARGET. Return its size and SHA-256.
 
         The content goes in blocks to `<name>.part` next to TARGET, which
-        replaces TARGET when it is complete. A failure that a retry can fix
-        starts the file again. TARGET stays as it is when the download fails.
+        replaces TARGET when it is complete. A dropped connection resumes at the
+        last written byte if the server supports ranges. A failed download
+        leaves TARGET unchanged.
         TIMEOUT_S limits the wait for the next bytes, not the whole download.
 
         Raises:
@@ -320,24 +351,42 @@ class Transport(ABC):
         """
         part = target.with_name(f"{target.name}.part")
         size, digest = 0, hashlib.sha256()
+        etag = ""
 
         def send() -> httpx.Response:
-            nonlocal size, digest
+            nonlocal size, digest, etag
             with self._http.stream(
                 "GET",
                 path,
-                headers={"Accept": "*/*"},
+                headers=_download_headers(size, etag),
                 timeout=httpx.Timeout(timeout_s, connect=10.0),
             ) as response:
+                if size and response.status_code == _RANGE_NOT_SATISFIABLE:
+                    size, digest = 0, hashlib.sha256()
+                    msg = "Range refused, restarting the download."
+                    raise httpx.RemoteProtocolError(msg)
                 if not response.is_success:
                     response.read()
                     return response
-                size, digest = 0, hashlib.sha256()
-                with part.open("wb") as file:
-                    for block in response.iter_bytes(_BLOCK):
+                total = None
+                if response.status_code == _PARTIAL_CONTENT:
+                    total = _range_total(response, size)
+                    if total is None:
+                        size, digest = 0, hashlib.sha256()
+                        msg = "Invalid Content-Range, restarting the download."
+                        raise httpx.RemoteProtocolError(msg)
+                else:
+                    size, digest = 0, hashlib.sha256()
+                    etag = response.headers.get("ETag", "")
+                with part.open("ab" if size else "wb") as file:
+                    for block in response.iter_bytes():
                         file.write(block)
                         digest.update(block)
                         size += len(block)
+                if total is not None and size != total:
+                    size, digest = 0, hashlib.sha256()
+                    msg = "Incomplete range, restarting the download."
+                    raise httpx.RemoteProtocolError(msg)
                 return response
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -352,15 +401,15 @@ class Transport(ABC):
             part.unlink(missing_ok=True)
         return size, sha256
 
-    def _call(
+    def _call_raw(
         self,
         method: str,
         path: str,
         *,
         params: Mapping[str, Any] | None = None,
         body: BaseModel | None = None,
-    ) -> Any:
-        """Send one API request and return the decoded JSON answer, or None."""
+    ) -> httpx.Response:
+        """Send one API request and return the raw HTTP response."""
         payload = (
             None
             if body is None
@@ -370,10 +419,34 @@ class Transport(ABC):
             payload and (payload.get("idempotency_key") or payload.get("client_ref"))
         )
         query = {k: v for k, v in (params or {}).items() if v is not None}
-        response = self._send(
+        return self._send(
             method, path, retry=retry, params=query or None, json_body=payload
         )
+
+    def _call(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        body: BaseModel | None = None,
+    ) -> Any:
+        """Send one API request and return the decoded JSON answer, or None."""
+        response = self._call_raw(method, path, params=params, body=body)
         return response.json() if response.content else None
+
+    def _call_model[M: BaseModel](
+        self,
+        model: type[M],
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        body: BaseModel | None = None,
+    ) -> M:
+        """Send one API request and validate the raw JSON bytes into MODEL."""
+        response = self._call_raw(method, path, params=params, body=body)
+        return model.model_validate_json(response.content)
 
     def request(
         self,

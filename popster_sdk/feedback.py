@@ -13,8 +13,6 @@ import sys
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
-import httpx
-
 from .product import PRODUCT
 from .screening import PUBLIC, SENSITIVE, looks_like_security
 
@@ -73,31 +71,35 @@ def _words(text: str) -> set[str]:
 
 def similar(text: str, limit: int = 5) -> list[dict[str, Any]]:
     """Return the recent issues that share the most words with TEXT."""
+    import httpx
+
     wanted = _words(text)
     found: list[tuple[int, dict[str, Any]]] = []
-    for page in range(1, _PAGES + 1):
-        response = httpx.get(
-            f"https://api.github.com/repos/{PRODUCT.repository}/issues",
-            params={
-                "state": "all",
-                "sort": "updated",
-                "per_page": _PAGE_SIZE,
-                "page": page,
-            },
-            headers={"Accept": "application/vnd.github+json"},
-            timeout=20.0,
-        )
-        response.raise_for_status()
-        rows: list[dict[str, Any]] = response.json()
-        for row in rows:
-            if "pull_request" in row:
-                continue
-            title = len(wanted & _words(row["title"]))
-            score = 3 * title + len(wanted & _words(row.get("body") or ""))
-            if score:
-                found.append((score, row))
-        if len(rows) < _PAGE_SIZE:
-            break
+    with httpx.Client(
+        headers={"Accept": "application/vnd.github+json"},
+        timeout=20.0,
+    ) as client:
+        for page in range(1, _PAGES + 1):
+            response = client.get(
+                f"https://api.github.com/repos/{PRODUCT.repository}/issues",
+                params={
+                    "state": "all",
+                    "sort": "updated",
+                    "per_page": _PAGE_SIZE,
+                    "page": page,
+                },
+            )
+            response.raise_for_status()
+            rows: list[dict[str, Any]] = response.json()
+            for row in rows:
+                if "pull_request" in row:
+                    continue
+                title = len(wanted & _words(row["title"]))
+                score = 3 * title + len(wanted & _words(row.get("body") or ""))
+                if score:
+                    found.append((score, row))
+            if len(rows) < _PAGE_SIZE:
+                break
     found.sort(key=lambda item: item[0], reverse=True)
     return [
         {
@@ -112,6 +114,8 @@ def similar(text: str, limit: int = 5) -> list[dict[str, Any]]:
 
 
 def _similar_or_note(text: str) -> list[dict[str, Any]] | str:
+    import httpx
+
     try:
         return similar(text)
     except (httpx.HTTPError, ValueError):

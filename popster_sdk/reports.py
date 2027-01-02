@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 
 from .product import PRODUCT
 from .screening import SENSITIVE, looks_like_security
-from .transport import json_object
 
 if TYPE_CHECKING:
     import argparse
@@ -74,6 +73,8 @@ def add_parsers(sub: Any) -> None:
 
 
 def _read(client: Transport, **query: object) -> dict[str, Any]:
+    from .transport import json_object
+
     params = {key: value for key, value in query.items() if value is not None}
     return json_object(client.request("GET", _PATH, params=params))
 
@@ -187,4 +188,6 @@ def report(args: argparse.Namespace, client: Transport) -> dict[str, Any]:
     if args.send != preview:
         msg = "The report, destination or permission changed. Preview again."
         raise ValueError(msg)
+    from .transport import json_object
+
     return json_object(client.request("POST", _PATH, {**body, "confirmed": ask}))

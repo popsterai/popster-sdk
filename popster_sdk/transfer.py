@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     import httpx
 
-_BLOCK = 1 << 20
+_MAX_PART_BYTES = 8 << 20
 _SEND_BLOCK = 1 << 18
 _PART_TIMEOUT_S = 300.0
 _CONFLICT = 409
@@ -24,11 +24,8 @@ _CONFLICT = 409
 
 def sha256_file(path: Path) -> str:
     """Return the SHA-256 hex digest of a file."""
-    digest = hashlib.sha256()
     with path.open("rb") as handle:
-        while block := handle.read(_BLOCK):
-            digest.update(block)
-    return digest.hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _counter(
@@ -122,7 +119,7 @@ class UploadClient(Transport):
 
         with path.open("rb") as handle:
             while True:
-                length = min(part_bytes, max(0, size - offset))
+                length = min(part_bytes, _MAX_PART_BYTES, max(0, size - offset))
                 reply = self._put_part(
                     upload_path,
                     _FilePart(
