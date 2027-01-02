@@ -3,26 +3,66 @@
 from __future__ import annotations
 
 import argparse
-import json
+import os
 import sys
-from datetime import datetime
 from pathlib import Path
-from typing import Any
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any
 
-from popster_sdk import console, workspace_export
-from popster_sdk.client import PopsterClient
-from popster_sdk.console import emit
-from popster_sdk.export_workspace import export_workspace
-from popster_sdk.models import MediaReference, PublicationCreate
-from popster_sdk.transport import as_json
+from popster_sdk.product import PRODUCT
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from datetime import datetime
+
+    from popster_sdk.client import PopsterClient
 
 _CHANNEL_KEYS = ("id", "network", "name", "handle", "tags", "status", "publish_enabled")
 _POST_FIELDS = ("channel", "text", "title", "kind", "file", "alt", "at", "tag")
+_LOCAL_COMMANDS = frozenset({"setup", "skills", "logout", "update", "feedback"})
+_FEEDBACK_KINDS = ("bug", "feature", "improvement")
+_EXPORT_MOST_DOWNLOADS = 16
+
+
+class _VersionAction(argparse.Action):
+    """Print the installed version only when `--version` is requested."""
+
+    def __init__(
+        self,
+        option_strings: Sequence[str],
+        dest: str = argparse.SUPPRESS,
+        default: str = argparse.SUPPRESS,
+        help: str = "show program's version number and exit",
+    ) -> None:
+        super().__init__(
+            option_strings=option_strings,
+            dest=dest,
+            default=default,
+            nargs=0,
+            help=help,
+        )
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        print(PRODUCT.version)
+        parser.exit()
+
+
+def _emit(data: object) -> None:
+    """Print one JSON value."""
+    import json
+
+    print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
 
 
 def _time(text: str) -> datetime:
     """Return a time with its zone, so that no computer decides the zone."""
+    from datetime import datetime
+
     value = datetime.fromisoformat(text)
     if value.tzinfo is None:
         msg = "Add the time zone, for example 2027-03-05T08:00:00+01:00."
@@ -30,8 +70,146 @@ def _time(text: str) -> datetime:
     return value
 
 
+def _shared_parser() -> tuple[argparse.ArgumentParser, Any]:
+    """Build the shared commands without importing transport or models."""
+    root = argparse.ArgumentParser(
+        prog=PRODUCT.command,
+        description=f"Work with {PRODUCT.name}. "
+        f"Documentation: {PRODUCT.site_url}/llms.txt",
+    )
+    root.add_argument("--version", action=_VersionAction)
+    sub = root.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("setup", help="Make or repair a working folder for an agent.")
+    p.add_argument("folder", type=Path, nargs="?", default=Path())
+    p = sub.add_parser("login", help="Sign in with the browser.")
+    p.add_argument(
+        "--remote",
+        action="store_true",
+        help="The browser is on another computer: print the link and stop.",
+    )
+    p.add_argument(
+        "--finish", metavar="ADDRESS", help="Use the address that the browser shows."
+    )
+    sub.add_parser("logout", help="End the sign-in of this computer.")
+    sub.add_parser("doctor", help="Check the setup and say what is missing.")
+    sub.add_parser("update", help="Install the newest version now.")
+    sub.add_parser("whoami", help="Show the workspace and what you can do in it.")
+    p = sub.add_parser(
+        "api",
+        help="Send a request to any API route.",
+        description=f"Routes: {PRODUCT.site_url}/docs/api-reference.md",
+    )
+    p.add_argument("method", choices=("get", "post", "patch", "put", "delete"))
+    p.add_argument("path", help="The route, with or without /api/v1, and its query.")
+    p.add_argument("--data", metavar="JSON", help="Request body, or - for stdin.")
+    p = sub.add_parser("skills", help="Install only the agent skills.")
+    p.add_argument("action", choices=("install",))
+    p.add_argument("--project", type=Path, default=Path.cwd())
+
+    p = sub.add_parser(
+        "reports",
+        help="Read your private reports or find documentation and published issues.",
+    )
+    target = p.add_mutually_exclusive_group()
+    target.add_argument(
+        "--search",
+        metavar="KEYWORDS",
+        help="Use short, non-sensitive terms. Search terms go in the request URL.",
+    )
+    target.add_argument("--report", metavar="ID", help="Read one of your reports.")
+    target.add_argument("--issue", metavar="ID", help="Read a published issue.")
+    target.add_argument(
+        "--view", choices=("mine", "issues", "features"), default="mine"
+    )
+    p.add_argument("--offset", type=int, default=0)
+
+    p = sub.add_parser(
+        "report",
+        help="Preview a private report, follow a known issue or reply.",
+        description=f"Show a private {PRODUCT.name} report before sending. Keep "
+        "private content, identifiers and credentials out.",
+    )
+    target = p.add_mutually_exclusive_group()
+    target.add_argument("--issue", metavar="ID", help="Follow this published issue.")
+    target.add_argument(
+        "--reply", metavar="ID", help="Add a private reply to a report."
+    )
+    p.add_argument(
+        "--kind",
+        choices=("bug", "feature", "improvement", "question", "security"),
+        default="bug",
+        help="Choose security to keep a report out of matching and AI review.",
+    )
+    p.add_argument("--component", default="", help="Affected feature or tool.")
+    p.add_argument("--body", default="", help="Description or reply, or - for stdin.")
+    p.add_argument(
+        "--allow-ai",
+        action="store_true",
+        help="Only with permission, let OpenAI review this redacted report.",
+    )
+    p.add_argument(
+        "--send",
+        metavar="PREVIEW_ID",
+        help="Send exactly the preview after obtaining the required approval.",
+    )
+
+    p = sub.add_parser(
+        "feedback",
+        help=f"Search, join or open a public issue about any part of {PRODUCT.name}.",
+        description="Without --publish, nothing is sent: the command prints a preview "
+        f"and similar issues. Guide: {PRODUCT.site_url}/docs/feedback.md",
+    )
+    p.add_argument("--search", metavar="WORDS", help="List similar issues only.")
+    p.add_argument("--component", choices=tuple(PRODUCT.components))
+    p.add_argument("--kind", choices=_FEEDBACK_KINDS)
+    p.add_argument("--title")
+    p.add_argument("--body", help="The report, or - to read it from stdin.")
+    p.add_argument(
+        "--issue",
+        type=int,
+        metavar="NUMBER",
+        help="Add --body as a comment to this issue instead of a new one.",
+    )
+    p.add_argument(
+        "--publish",
+        metavar="PREVIEW_ID",
+        help="Send the previewed text with your GitHub CLI account.",
+    )
+    return root, sub
+
+
+def _add_export_parser(sub: Any) -> argparse.ArgumentParser:
+    """Register `export` without importing workspace_export or httpx."""
+    p: argparse.ArgumentParser = sub.add_parser(
+        "export", help="Download the data and the media of the workspace to a folder."
+    )
+    p.add_argument(
+        "folder",
+        type=Path,
+        nargs="?",
+        default=None,
+        help="Output folder. Default: a dated workspace folder in the current "
+        "directory. Use the folder of an earlier export to continue it.",
+    )
+    p.add_argument(
+        "--no-media",
+        action="store_true",
+        help="Write only the JSON data and do not download media files.",
+    )
+    p.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        help=f"Parallel media downloads, 1-{_EXPORT_MOST_DOWNLOADS} (default: 4).",
+    )
+    p.add_argument(
+        "--quiet", action="store_true", help="Hide the progress lines on stderr."
+    )
+    return p
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser, sub = console.parser()
+    parser, sub = _shared_parser()
     p = sub.add_parser(
         "channels",
         help="List the connected channels, or read the limits and options of one.",
@@ -121,12 +299,14 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--channel", action="append", metavar="ID")
     p.add_argument("--search", metavar="WORDS")
     p.add_argument("--limit", type=int)
-    workspace_export.add_export_parser(sub)
+    _add_export_parser(sub)
     return parser
 
 
 def channels(client: PopsterClient, channel_id: str | None) -> object:
     """Return a short list, or one channel with its capabilities and options."""
+    from popster_sdk.transport import as_json
+
     rows = as_json(client.list_channels())
     if channel_id is None:
         return [{key: row[key] for key in _CHANNEL_KEYS} for row in rows]
@@ -159,6 +339,8 @@ def _from_options(args: argparse.Namespace, client: PopsterClient) -> dict[str, 
             raise ValueError(msg)
     text = sys.stdin.read() if args.text == "-" else args.text or ""
     stored = [client.upload_media(path) for path in files]
+    from popster_sdk.models import MediaReference
+
     return {
         "channels": args.channel,
         "text": text,
@@ -174,6 +356,8 @@ def _from_options(args: argparse.Namespace, client: PopsterClient) -> dict[str, 
 
 
 def _from_file(args: argparse.Namespace) -> dict[str, Any]:
+    import json
+
     if any(getattr(args, name) for name in _POST_FIELDS):
         msg = "Put all values in the file of --json, or use only the options."
         raise ValueError(msg)
@@ -189,6 +373,11 @@ def _from_file(args: argparse.Namespace) -> dict[str, Any]:
 
 def post(args: argparse.Namespace, client: PopsterClient) -> tuple[Any, bool]:
     """Check a post and put it in the review queue. Return the answer and success."""
+    from uuid import uuid4
+
+    from popster_sdk.models import PublicationCreate
+    from popster_sdk.transport import as_json
+
     data = _from_file(args) if args.json else _from_options(args, client)
     request = PublicationCreate.model_validate(
         {"client_ref": f"sdk-{uuid4().hex}", **data, "stage": "review"}
@@ -246,29 +435,92 @@ def _command(args: argparse.Namespace, client: PopsterClient) -> int:
     """Run a command that only Popster.ai has."""
     match args.cmd:
         case "channels":
-            emit(channels(client, args.channel_id))
+            _emit(channels(client, args.channel_id))
         case "media":
-            emit(as_json(client.upload_media(args.file)))
+            from popster_sdk.transport import as_json
+
+            _emit(as_json(client.upload_media(args.file)))
         case "post":
             answer, success = post(args, client)
-            emit(answer)
+            _emit(answer)
             return 0 if success else 1
         case "posts":
-            emit(as_json(_posts(args, client)))
+            from popster_sdk.transport import as_json
+
+            _emit(as_json(_posts(args, client)))
         case "inbox":
-            emit(as_json(_inbox(args, client)))
+            from popster_sdk.transport import as_json
+
+            _emit(as_json(_inbox(args, client)))
         case "export":
+            from popster_sdk.export_workspace import export_workspace
+
             summary, code = export_workspace(args, client)
-            emit(summary)
+            _emit(summary)
             return code
+    return 0
+
+
+def _run_local(args: argparse.Namespace) -> int:
+    """Run a command that does not need the API client or Pydantic models."""
+    import subprocess
+
+    try:
+        match args.cmd:
+            case "setup":
+                from popster_sdk.install import setup
+
+                _emit(setup(args.folder))
+            case "skills":
+                from popster_sdk.install import install
+
+                _emit(install(args.project)._asdict())
+            case "logout":
+                from popster_sdk import auth
+
+                _emit({"signed_out": auth.logout(auth.api_origin())})
+            case "update":
+                from popster_sdk import update
+
+                _emit(update.update())
+            case "feedback":
+                from popster_sdk import feedback
+
+                _emit(feedback.report(args))
+    except (TypeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"{PRODUCT.command}: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        httpx = sys.modules.get("httpx")
+        if httpx is not None and isinstance(exc, httpx.HTTPError):
+            print(f"{PRODUCT.command}: {exc}", file=sys.stderr)
+            return 1
+        raise
     return 0
 
 
 def run(argv: list[str] | None = None) -> int:
     """Run one command and return its exit code."""
-    return console.run(_parser(), argv, PopsterClient, _command)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.cmd in _LOCAL_COMMANDS:
+        return _run_local(args)
+    from popster_sdk import console
+    from popster_sdk.client import PopsterClient
+
+    return console.run(parser, argv, PopsterClient, _command)
 
 
 def main() -> None:
     """Run the command, then keep the installation up to date."""
-    console.main(run)
+    code = run()
+    sys.stdout.flush()
+    if (
+        sys.argv[1:2] != ["update"]
+        and not os.environ.get(PRODUCT.variable("NO_UPDATE"))
+        and not os.environ.get("CI")
+    ):
+        from popster_sdk import update
+
+        update.after_command()
+    raise SystemExit(code)
