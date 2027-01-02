@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pydantic import ValidationError
-
-from popster_sdk.models import PublicationProblems
 from popster_sdk.transfer import UploadClient
 from popster_sdk.transport import ApiError
 from popster_sdk.transport import answer as _answer
@@ -45,6 +42,10 @@ class PopsterError(ApiError):
 def _problems(response: httpx.Response | None) -> list[Problem]:
     if response is None:
         return []
+    from pydantic import ValidationError
+
+    from popster_sdk.models import PublicationProblems
+
     try:
         return PublicationProblems.model_validate_json(response.content).problems
     except ValidationError:
